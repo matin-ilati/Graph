@@ -29,9 +29,11 @@ Every 20 ms voice frame (only transmitted when VAD/PTT permits) uses a 22-byte a
 | 34 | N | Encrypted Opus Frame | — |
 | 34+N | 16 | AEAD Auth Tag | — |
 
-## 3. Audio Pipeline
+## 3. Audio & Screen Share Pipeline
 
 - **Capture**: 16 kHz, 16-bit mono, 20 ms frame (`320` samples).
 - **Pre-processing**: Optional 80 Hz 1st-order high-pass filter + adaptive RMS VAD with 240 ms hangover.
 - **Codec**: Concentus pure-managed Opus (`OPUS_APPLICATION_VOIP`, VBR + DTX + Inband FEC), selectable at `12`, `20`, or `32 kbps`.
 - **Playback**: Per-peer `OpusDecoder` + `BufferedWaveProvider` + `VolumeSampleProvider` mixed via NAudio `MixingSampleProvider`.
+- **Screen Sharing**: Captures primary display via GDI `BitBlt`, scales down to `1024 px` max width, encodes as compact JPEG (`quality 55`), and skips unchanged frames via SHA-256 hash comparison so static screens use `0 kbps`. Frames are AEAD-encrypted inside `ControlPacketType.ScreenFrame`.
+- **Auto UPnP IGD**: Queries only private/local router SSDP (`239.255.255.250:1900`) to map TCP+UDP `HostPort` and discover the router's WAN IP on domestic networks without contacting any external server.

@@ -9,16 +9,17 @@
 ## Key Features / ویژگی‌های کلیدی
 
 - **No International Internet Required / بدون نیاز به اینترنت بین‌الملل**
-  - **LAN Auto-Discovery (UDP Broadcast/Multicast)**: Friends on the same Wi-Fi, LAN, or virtual LAN (WireGuard / Radmin / ZeroTier) discover open rooms automatically.
+  - **LAN Auto-Discovery (UDP Broadcast/Multicast) & Auto UPnP**: Friends on the same Wi-Fi/LAN discover rooms automatically, and UPnP IGD maps TCP+UDP ports on compatible routers so friends can connect directly on domestic networks.
   - **Direct Invite Links (`graph://join/IP:Port?n=...#Key`)**: Join a friend's hosted room directly with a single invite link — no phone number, no email, no external account.
   - **Optional Blind Relay (`Graph.Relay`)**: Ultra-lightweight single-binary relay node for strict NAT traversal on domestic networks. The relay only forwards encrypted frames and cannot read messages or voice.
-- **Minimal Bandwidth Voice Rooms / ویس‌روم فوق‌کم‌مصرف**
+- **Minimal Bandwidth Voice Rooms & Screen Sharing / ویس‌روم و اشتراک‌گذاری صفحه فوق‌کم‌مصرف**
   - Powered by **Opus (16 kHz VoIP)** with selectable bitrate profiles (`12 kbps`, `20 kbps`, `32 kbps`).
   - **Smart VAD + DTX + High-Pass Noise Gate**: Sends **0 voice packets during silence** and supports **Push-to-Talk**.
+  - **Low-Bandwidth Encrypted Screen Sharing**: Adaptive 4–8 FPS scaled JPEG with SHA-256 frame-diffing (sends **0 bytes** when screen is static).
   - Live telemetry (`ms` ping & `kbps` usage), per-peer volume sliders, mute, deafen, and glowing speaking indicators.
 - **Telegram-Inspired Minimal UI / رابط کاربری مدرن و مینیمال**
-  - Familiar 3-column layout: Telegram-style chat/room list & drawer + clean message timeline (text, replies, Opus voice notes, SHA-256 verified P2P file sharing) + collapsible Voice Room menu.
-  - Full **Persian (RTL)** & **English (LTR)** support with **Dark / Light** themes.
+  - Clean 2-column messenger by default; the **Voice Room panel smoothly slides open only when you join voice**.
+  - Default **English (LTR)** with instant **Persian (RTL)** switching and **Dark / Light** themes.
 - **Lightweight Windows Native Host / سبک و کم‌مصرف روی سیستم**
   - Built on **.NET** + Windows built-in **WebView2** (no heavy Electron/Chromium bundle) + local **SQLite** storage.
   - Zero telemetry, zero external CDNs, 100% offline assets.

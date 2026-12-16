@@ -56,6 +56,7 @@ public sealed class PeerState
     public bool IsMuted { get; set; }
     public bool IsDeafened { get; set; }
     public bool IsSpeaking { get; set; }
+    public bool IsScreenSharing { get; set; }
     public float AudioLevel { get; set; }
     public int PingMs { get; set; }
     public float Volume { get; set; } = 1.0f;
@@ -110,7 +111,7 @@ public sealed class NetworkTelemetry
 public sealed class AppSettings
 {
     public string DisplayName { get; set; } = Environment.UserName;
-    public string Language { get; set; } = "fa";
+    public string Language { get; set; } = "en";
     public string Theme { get; set; } = "dark";
     public BandwidthProfile BandwidthProfile { get; set; } = BandwidthProfile.Balanced20;
     public int MicDeviceNumber { get; set; } = -1;
@@ -123,4 +124,7 @@ public sealed class AppSettings
     public float InputGain { get; set; } = 1.0f;
     public int DefaultListenPort { get; set; } = 47200;
     public string DefaultRelayEndpoint { get; set; } = "";
+    public int ScreenShareFps { get; set; } = 5;
+    public int ScreenShareQuality { get; set; } = 55;
+    public bool AutoUpnpEnabled { get; set; } = true;
 }

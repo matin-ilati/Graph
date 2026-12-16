@@ -30,6 +30,7 @@ public sealed class GraphBridge : IAsyncDisposable
     private readonly LocalStore _store;
     private readonly LanDiscoveryService _discovery = new();
     private readonly VoiceEngine _voice = new();
+    private readonly ScreenCaptureService _screen = new();
     private readonly string _downloadsDir;
 
     private PeerIdentity _identity = null!;
@@ -39,6 +40,8 @@ public sealed class GraphBridge : IAsyncDisposable
     private bool _inVoice;
     private bool _isMuted;
     private bool _isDeafened;
+    private bool _isScreenSharing;
+    private string? _detectedWanIp;
 
     public GraphBridge(WebView2 webView, Window window)
     {
@@ -53,6 +56,7 @@ public sealed class GraphBridge : IAsyncDisposable
 
         _voice.EncodedVoiceFrameReady += OnLocalVoiceFrameReady;
         _voice.LocalMicLevelUpdated += OnLocalMicLevelUpdated;
+        _screen.FrameCaptured += OnLocalScreenFrameCapturedAsync;
         _discovery.RoomsUpdated += rooms => PostEvent("lanRooms", rooms);
     }
 
@@ -177,6 +181,10 @@ public sealed class GraphBridge : IAsyncDisposable
                     await SetMuteAsync(_isMuted, !_isDeafened);
                     break;
 
+                case "toggleScreenShare":
+                    await ToggleScreenShareAsync();
+                    break;
+
                 case "setPeerVolume":
                     _voice.SetPeerVolume(
                         payload.GetProperty("peerId").GetString() ?? "",
@@ -216,6 +224,7 @@ public sealed class GraphBridge : IAsyncDisposable
             identity = new { _identity.PeerId, _identity.DisplayName },
             settings = _settings,
             localIp = LanDiscoveryService.GetPreferredLocalIpAddress(),
+            wanIp = _detectedWanIp,
             rooms,
             activeRoomId = _activeRoomId,
             messages = messages.Select(ToUiMessage),
@@ -223,7 +232,7 @@ public sealed class GraphBridge : IAsyncDisposable
             peers = _activeSession?.GetPeersSnapshot() ?? Array.Empty<PeerState>(),
             inputDevices = VoiceEngine.GetInputDevices(),
             outputDevices = VoiceEngine.GetOutputDevices(),
-            voiceState = new { inVoice = _inVoice, isMuted = _isMuted, isDeafened = _isDeafened }
+            voiceState = new { inVoice = _inVoice, isMuted = _isMuted, isDeafened = _isDeafened, isScreenSharing = _isScreenSharing }
         });
     }
 
@@ -342,6 +351,18 @@ public sealed class GraphBridge : IAsyncDisposable
         session.MessageReceived += msg => _ = HandleIncomingMessageAsync(msg);
         session.PeersChanged += peers => PostEvent("peersUpdated", new { roomId = room.RoomId, peers });
         session.VoiceFrameReceived += (peerId, opus) => _voice.FeedRemoteAudio(peerId, opus);
+        session.ScreenFrameReceived += (peerId, senderName, w, h, isStop, jpeg) =>
+        {
+            PostEvent("screenFrame", new
+            {
+                peerId,
+                senderName,
+                width = w,
+                height = h,
+                isStop,
+                dataUrl = isStop || jpeg.Length == 0 ? null : $"data:image/jpeg;base64,{Convert.ToBase64String(jpeg)}"
+            });
+        };
         session.TelemetryUpdated += t => PostEvent("telemetry", t);
         session.StatusMessage += s => PostEvent("toast", new { type = "info", message = s });
 
@@ -353,6 +374,11 @@ public sealed class GraphBridge : IAsyncDisposable
         {
             room.HostPort = session.ActualListenPort;
             await _store.UpsertRoomAsync(room);
+        }
+
+        if (room.IsHost && room.Mode != RoomConnectionMode.Relay && _settings.AutoUpnpEnabled)
+        {
+            _ = TryMapHostPortViaUpnpAsync(room);
         }
     }
 
@@ -498,17 +524,20 @@ public sealed class GraphBridge : IAsyncDisposable
         _inVoice = true;
         _voice.StartVoice();
         _voice.SetMuteState(_isMuted, _isDeafened);
-        await _activeSession.SetVoiceStateAsync(_inVoice, _isMuted, _isDeafened);
-        PostEvent("voiceStateChanged", new { inVoice = _inVoice, isMuted = _isMuted, isDeafened = _isDeafened });
+        await _activeSession.SetVoiceStateAsync(_inVoice, _isMuted, _isDeafened, _isScreenSharing);
+        PostEvent("voiceStateChanged", new { inVoice = _inVoice, isMuted = _isMuted, isDeafened = _isDeafened, isScreenSharing = _isScreenSharing });
     }
 
     private async Task LeaveVoiceAsync()
     {
+        if (_isScreenSharing)
+            await StopScreenShareInternalAsync();
+
         _inVoice = false;
         _voice.StopVoice();
         if (_activeSession is not null)
-            await _activeSession.SetVoiceStateAsync(false, _isMuted, _isDeafened);
-        PostEvent("voiceStateChanged", new { inVoice = false, isMuted = _isMuted, isDeafened = _isDeafened });
+            await _activeSession.SetVoiceStateAsync(false, _isMuted, _isDeafened, false);
+        PostEvent("voiceStateChanged", new { inVoice = false, isMuted = _isMuted, isDeafened = _isDeafened, isScreenSharing = false });
     }
 
     private async Task SetMuteAsync(bool muted, bool deafened)
@@ -520,9 +549,79 @@ public sealed class GraphBridge : IAsyncDisposable
 
         _voice.SetMuteState(_isMuted, _isDeafened);
         if (_activeSession is not null && _inVoice)
-            await _activeSession.SetVoiceStateAsync(_inVoice, _isMuted, _isDeafened);
+            await _activeSession.SetVoiceStateAsync(_inVoice, _isMuted, _isDeafened, _isScreenSharing);
 
-        PostEvent("voiceStateChanged", new { inVoice = _inVoice, isMuted = _isMuted, isDeafened = _isDeafened });
+        PostEvent("voiceStateChanged", new { inVoice = _inVoice, isMuted = _isMuted, isDeafened = _isDeafened, isScreenSharing = _isScreenSharing });
+    }
+
+    private async Task ToggleScreenShareAsync()
+    {
+        if (_activeSession is null || !_inVoice)
+            throw new InvalidOperationException("Join a voice room first to share your screen.");
+
+        if (!_isScreenSharing)
+        {
+            _isScreenSharing = true;
+            _screen.Fps = _settings.ScreenShareFps;
+            _screen.Quality = _settings.ScreenShareQuality;
+            _screen.Start();
+            await _activeSession.SetVoiceStateAsync(_inVoice, _isMuted, _isDeafened, true);
+        }
+        else
+        {
+            await StopScreenShareInternalAsync();
+            await _activeSession.SetVoiceStateAsync(_inVoice, _isMuted, _isDeafened, false);
+        }
+
+        PostEvent("voiceStateChanged", new { inVoice = _inVoice, isMuted = _isMuted, isDeafened = _isDeafened, isScreenSharing = _isScreenSharing });
+    }
+
+    private async Task StopScreenShareInternalAsync()
+    {
+        _isScreenSharing = false;
+        _screen.Stop();
+        if (_activeSession is not null)
+        {
+            try
+            {
+                await _activeSession.SendScreenFrameAsync(0, 0, Array.Empty<byte>(), isStop: true);
+            }
+            catch
+            {
+            }
+        }
+        PostEvent("screenFrame", new { peerId = _identity.PeerId, senderName = _identity.DisplayName, width = 0, height = 0, isStop = true, dataUrl = (string?)null });
+    }
+
+    private async Task OnLocalScreenFrameCapturedAsync(int width, int height, byte[] jpegBytes)
+    {
+        if (!_isScreenSharing || _activeSession is null)
+            return;
+
+        await _activeSession.SendScreenFrameAsync(width, height, jpegBytes, isStop: false);
+        PostEvent("screenFrame", new
+        {
+            peerId = _identity.PeerId,
+            senderName = _identity.DisplayName,
+            width,
+            height,
+            isStop = false,
+            dataUrl = $"data:image/jpeg;base64,{Convert.ToBase64String(jpegBytes)}"
+        });
+    }
+
+    private async Task TryMapHostPortViaUpnpAsync(RoomInfo room)
+    {
+        var localIp = LanDiscoveryService.GetPreferredLocalIpAddress();
+        var result = await UpnpPortMapper.TryMapPortAsync(room.HostPort, localIp);
+        if (!string.IsNullOrWhiteSpace(result.ExternalIp))
+        {
+            _detectedWanIp = result.ExternalIp;
+            room.HostAddress = result.ExternalIp;
+            await _store.UpsertRoomAsync(room);
+            PostEvent("roomsUpdated", await _store.GetRoomsAsync());
+        }
+        PostEvent("upnpStatus", new { success = result.Success, wanIp = _detectedWanIp, localIp, message = result.Message });
     }
 
     private async Task UpdateSettingsAsync(JsonElement payload)
@@ -586,6 +685,8 @@ public sealed class GraphBridge : IAsyncDisposable
             inputGain: _settings.InputGain,
             micDeviceNumber: _settings.MicDeviceNumber,
             speakerDeviceNumber: _settings.SpeakerDeviceNumber);
+        _screen.Fps = _settings.ScreenShareFps;
+        _screen.Quality = _settings.ScreenShareQuality;
     }
 
     private async Task UpdateRoomPreviewAsync(string roomId, string preview)
@@ -655,6 +756,7 @@ public sealed class GraphBridge : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _screen.Dispose();
         _discovery.Dispose();
         _voice.Dispose();
         if (_activeSession is not null)

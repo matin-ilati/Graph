@@ -17,6 +17,7 @@ public enum ControlPacketType : byte
     VoiceControl = 6,
     Ping = 7,
     Pong = 8,
+    ScreenFrame = 9,
     RelayRegister = 20,
     RelayForward = 21
 }
@@ -42,7 +43,14 @@ public sealed record VoiceControlPayload(
     bool InVoice,
     bool IsMuted,
     bool IsDeafened,
-    int UdpPort);
+    int UdpPort,
+    bool IsScreenSharing = false);
+
+public sealed record ScreenFramePayload(
+    int Width,
+    int Height,
+    bool IsStop,
+    byte[] JpegBytes);
 
 public sealed record FileOfferPayload(
     string TransferId,

@@ -111,4 +111,59 @@ public class NetworkAndRelayTests
 
         try { Directory.Delete(dlDir, true); } catch { }
     }
+
+    [Fact]
+    public async Task DirectHostAndClient_ExchangeEncryptedScreenFrames()
+    {
+        var key = Convert.ToBase64String(GraphCrypto.GenerateRoomKey());
+        var hostId = GraphCrypto.GenerateIdentity("Presenter");
+        var viewerId = GraphCrypto.GenerateIdentity("Viewer");
+        var dlDir = Path.Combine(Path.GetTempPath(), $"graph_scr_{Guid.NewGuid():N}");
+
+        var hostRoom = new RoomInfo
+        {
+            RoomId = "scr-test",
+            Name = "Screen Room",
+            HostAddress = "127.0.0.1",
+            HostPort = 0,
+            RoomKeyBase64 = key,
+            Mode = RoomConnectionMode.LanDirect,
+            IsHost = true
+        };
+
+        await using var host = new GraphSession(hostId, hostRoom, dlDir);
+        await host.StartAsync();
+
+        var guestRoom = new RoomInfo
+        {
+            RoomId = "scr-test",
+            Name = "Screen Room",
+            HostAddress = "127.0.0.1",
+            HostPort = host.ActualListenPort,
+            RoomKeyBase64 = key,
+            Mode = RoomConnectionMode.DirectP2P,
+            IsHost = false
+        };
+
+        await using var viewer = new GraphSession(viewerId, guestRoom, dlDir);
+        var frameTcs = new TaskCompletionSource<(string Name, int W, int H, byte[] Bytes)>();
+        viewer.ScreenFrameReceived += (_, name, w, h, stop, bytes) =>
+        {
+            if (!stop) frameTcs.TrySetResult((name, w, h, bytes));
+        };
+
+        await viewer.StartAsync();
+        await Task.Delay(120);
+
+        var fakeJpeg = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0x02, 0xFF, 0xD9 };
+        await host.SendScreenFrameAsync(1024, 576, fakeJpeg, isStop: false);
+
+        var res = await frameTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("Presenter", res.Name);
+        Assert.Equal(1024, res.W);
+        Assert.Equal(576, res.H);
+        Assert.Equal(fakeJpeg, res.Bytes);
+
+        try { Directory.Delete(dlDir, true); } catch { }
+    }
 }

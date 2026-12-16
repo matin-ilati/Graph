@@ -3,7 +3,7 @@
     identity: { peerId: "", displayName: "User" },
     settings: {
       displayName: "User",
-      language: "fa",
+      language: "en",
       theme: "dark",
       bandwidthProfile: "Balanced20",
       micDeviceNumber: -1,
@@ -11,9 +11,13 @@
       vadEnabled: true,
       noiseGateEnabled: true,
       pushToTalkEnabled: false,
-      pushToTalkKey: "V"
+      pushToTalkKey: "V",
+      screenShareFps: 5,
+      screenShareQuality: 55,
+      autoUpnpEnabled: true
     },
     localIp: "127.0.0.1",
+    wanIp: null,
     rooms: [],
     lanRooms: [],
     activeRoomId: null,
@@ -22,7 +26,7 @@
     peers: [],
     inputDevices: [],
     outputDevices: [],
-    voiceState: { inVoice: false, isMuted: false, isDeafened: false },
+    voiceState: { inVoice: false, isMuted: false, isDeafened: false, isScreenSharing: false },
     activeTab: "all",
     searchQuery: "",
     replyTo: null,
@@ -38,12 +42,12 @@
   }
 
   function t(key) {
-    const lang = state.settings.language === "en" ? "en" : "fa";
+    const lang = state.settings.language === "fa" ? "fa" : "en";
     return (window.GRAPH_I18N[lang] && window.GRAPH_I18N[lang][key]) || key;
   }
 
   function applyLocalizationAndTheme() {
-    const lang = state.settings.language === "en" ? "en" : "fa";
+    const lang = state.settings.language === "fa" ? "fa" : "en";
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
     document.documentElement.setAttribute("data-theme", state.settings.theme || "dark");
@@ -70,7 +74,9 @@
     el("drawerName").textContent = name;
     el("drawerPeerId").textContent = state.identity.peerId;
     el("drawerAvatar").textContent = name.charAt(0).toUpperCase();
-    el("localIpChip").textContent = `LAN: ${state.localIp}`;
+    el("localIpChip").textContent = state.wanIp
+      ? `LAN: ${state.localIp} • WAN: ${state.wanIp}`
+      : `LAN: ${state.localIp}`;
     el("drawerFooterIp").textContent = `LAN IP: ${state.localIp}`;
   }
 
@@ -153,8 +159,8 @@
     const badge = el("networkBadgeText");
     badge.textContent =
       room.mode === "relay"
-        ? "Relay • E2EE (No Foreign Net)"
-        : "LAN / P2P • No Internet Needed";
+        ? "Relay • E2EE (Domestic Net)"
+        : "LAN / P2P • No International Net";
 
     el("btnCopyInvite").classList.toggle("hidden", room.roomId === "saved-notes");
     el("btnJoinVoiceHeader").classList.toggle("hidden", room.roomId === "saved-notes");
@@ -162,6 +168,11 @@
     const jBtn = el("btnJoinVoiceHeader");
     jBtn.classList.toggle("in-voice", state.voiceState.inVoice);
     el("btnJoinVoiceText").textContent = state.voiceState.inVoice ? t("inVoiceBtn") : t("joinVoice");
+
+    // 3rd Voice Column visibility — ONLY shown when user has joined Voice Chat!
+    const vp = el("voicePanel");
+    vp.classList.toggle("collapsed", !state.voiceState.inVoice);
+    vp.setAttribute("aria-hidden", String(!state.voiceState.inVoice));
   }
 
   function renderMessages() {
@@ -263,7 +274,15 @@
     voicePeers.forEach((p) => {
       const card = document.createElement("div");
       card.className = "voice-peer-card" + (p.isSpeaking ? " speaking" : "");
-      const statusIcons = p.isDeafened ? "🔇 Deafened" : p.isMuted ? "🎙 Muted" : p.isSpeaking ? "🔊 Speaking" : "🎙 Ready";
+      const statusIcons = p.isScreenSharing
+        ? "🖥 Sharing"
+        : p.isDeafened
+          ? "🔇 Deafened"
+          : p.isMuted
+            ? "🎙 Muted"
+            : p.isSpeaking
+              ? "🔊 Speaking"
+              : "🎙 Ready";
       card.innerHTML = `
         <div class="voice-avatar">${escapeHtml((p.displayName || "U").charAt(0).toUpperCase())}</div>
         <div class="voice-peer-name">${escapeHtml(p.displayName)}</div>
@@ -285,6 +304,7 @@
   function renderVoiceControls() {
     el("btnMute").classList.toggle("muted", state.voiceState.isMuted);
     el("btnDeafen").classList.toggle("muted", state.voiceState.isDeafened);
+    el("btnScreenShare").classList.toggle("sharing", !!state.voiceState.isScreenSharing);
     el("btnVadToggle").classList.toggle("active", !!state.settings.vadEnabled);
 
     document.querySelectorAll(".bw-pill").forEach((b) => {
@@ -295,8 +315,10 @@
   function populateSettingsModal() {
     el("setDisplayName").value = state.settings.displayName || state.identity.displayName;
     el("setBandwidth").value = state.settings.bandwidthProfile || "Balanced20";
+    el("setScreenFps").value = String(state.settings.screenShareFps || 5);
     el("setVad").checked = !!state.settings.vadEnabled;
     el("setNoiseGate").checked = !!state.settings.noiseGateEnabled;
+    el("setUpnp").checked = state.settings.autoUpnpEnabled !== false;
     el("setPtt").checked = !!state.settings.pushToTalkEnabled;
     el("setPttKey").value = state.settings.pushToTalkKey || "V";
 
@@ -322,13 +344,13 @@
   }
 
   function openModal(id) {
-    el(id).classList.remove("hidden");
+    el(id).classList.add("open");
   }
 
   function closeAllModalsAndDrawer() {
-    document.querySelectorAll(".modal").forEach((m) => m.classList.add("hidden"));
-    el("sideDrawer").classList.add("hidden");
-    el("drawerBackdrop").classList.add("hidden");
+    document.querySelectorAll(".modal").forEach((m) => m.classList.remove("open"));
+    el("sideDrawer").classList.remove("open");
+    el("drawerBackdrop").classList.remove("open");
   }
 
   function showToast(msg) {
@@ -356,8 +378,8 @@
 
   // Event Bindings
   el("btnMenu").onclick = () => {
-    el("sideDrawer").classList.remove("hidden");
-    el("drawerBackdrop").classList.remove("hidden");
+    el("sideDrawer").classList.add("open");
+    el("drawerBackdrop").classList.add("open");
   };
   el("drawerBackdrop").onclick = closeAllModalsAndDrawer;
   document.querySelectorAll(".modal-close").forEach((b) => (b.onclick = closeAllModalsAndDrawer));
@@ -410,8 +432,10 @@
       micDeviceNumber: parseInt(el("setMicDevice").value, 10),
       speakerDeviceNumber: parseInt(el("setSpeakerDevice").value, 10),
       bandwidthProfile: el("setBandwidth").value,
+      screenShareFps: parseInt(el("setScreenFps").value, 10) || 5,
       vadEnabled: el("setVad").checked,
       noiseGateEnabled: el("setNoiseGate").checked,
+      autoUpnpEnabled: el("setUpnp").checked,
       pushToTalkEnabled: el("setPtt").checked,
       pushToTalkKey: (el("setPttKey").value || "V").trim().toUpperCase()
     };
@@ -482,9 +506,17 @@
   el("btnLeaveVoice").onclick = () => post("leaveVoice");
   el("btnMute").onclick = () => post("toggleMute");
   el("btnDeafen").onclick = () => post("toggleDeafen");
+  el("btnScreenShare").onclick = () => post("toggleScreenShare");
   el("btnCopyInvite").onclick = () => post("copyInvite", { roomId: state.activeRoomId });
-  el("btnVoiceInvite").onclick = () => post("copyInvite", { roomId: state.activeRoomId });
-  el("btnToggleVoicePanel").onclick = () => el("voicePanel").classList.toggle("hidden");
+
+  el("btnExpandScreen").onclick = () => {
+    const stage = el("screenStage");
+    const expanded = stage.classList.toggle("expanded");
+    el("btnExpandScreen").textContent = expanded ? t("collapse") : t("expand");
+  };
+  el("btnHideScreen").onclick = () => {
+    el("screenStage").classList.add("collapsed");
+  };
 
   el("btnVadToggle").onclick = () => {
     state.settings.vadEnabled = !state.settings.vadEnabled;
@@ -509,6 +541,7 @@
           state.identity = payload.identity;
           state.settings = payload.settings;
           state.localIp = payload.localIp;
+          state.wanIp = payload.wanIp || null;
           state.rooms = payload.rooms || [];
           state.activeRoomId = payload.activeRoomId;
           state.messages = payload.messages || [];
@@ -542,6 +575,7 @@
           state.activeRoomId = payload.room.roomId;
           state.messages = payload.messages || [];
           state.peers = payload.peers || [];
+          el("screenStage").classList.add("collapsed");
           renderRooms();
           renderHeader();
           renderMessages();
@@ -565,8 +599,33 @@
 
         case "voiceStateChanged":
           state.voiceState = payload;
+          if (!payload.inVoice) {
+            el("screenStage").classList.add("collapsed");
+          }
           renderHeader();
           renderVoiceControls();
+          break;
+
+        case "screenFrame": {
+          const stage = el("screenStage");
+          if (payload.isStop || !payload.dataUrl) {
+            stage.classList.add("collapsed");
+            el("screenStageImg").removeAttribute("src");
+          } else {
+            stage.classList.remove("collapsed");
+            el("screenStageImg").src = payload.dataUrl;
+            el("screenPresenterLabel").textContent = `${payload.senderName} — Screen`;
+            el("screenResolutionChip").textContent = `${payload.width}×${payload.height}`;
+          }
+          break;
+        }
+
+        case "upnpStatus":
+          if (payload.wanIp) {
+            state.wanIp = payload.wanIp;
+            renderIdentity();
+          }
+          if (payload.message) showToast(payload.message);
           break;
 
         case "micLevel":

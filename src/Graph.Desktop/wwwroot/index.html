@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="fa" dir="rtl" data-theme="dark">
+<html lang="en" dir="ltr" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Graph — گراف</title>
+  <title>Graph</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -17,16 +17,16 @@
           <circle cx="18.5" cy="17.5" r="2.5"></circle>
           <path d="M10.7 7.2 6.8 15.2M13.3 7.2l3.9 8M8 17.5h8"></path>
         </svg>
-        <span class="brand-name" data-i18n="appName">گراف</span>
+        <span class="brand-name" data-i18n="appName">Graph</span>
         <span id="networkBadge" class="status-pill status-pill--green">
           <span class="dot"></span>
-          <span id="networkBadgeText">LAN / P2P • بدون اینترنت بین‌الملل</span>
+          <span id="networkBadgeText">LAN / P2P • No International Net</span>
         </span>
       </div>
       <div class="topbar-actions">
-        <span id="localIpChip" class="meta-chip" title="Local LAN IP">IP: --</span>
-        <button id="btnQuickHost" class="btn-ghost-sm" data-i18n="newRoom">+ اتاق جدید</button>
-        <button id="btnQuickJoin" class="btn-ghost-sm" data-i18n="joinRoom">ورود با کد</button>
+        <span id="localIpChip" class="meta-chip" title="Local / Router IP">LAN: --</span>
+        <button id="btnQuickHost" class="btn-ghost-sm" data-i18n="newRoom">+ Host Room</button>
+        <button id="btnQuickJoin" class="btn-ghost-sm" data-i18n="joinRoom">Join Code</button>
       </div>
     </header>
 
@@ -45,25 +45,25 @@
               <circle cx="11" cy="11" r="7"></circle>
               <path d="m20 20-3.5-3.5"></path>
             </svg>
-            <input id="searchInput" type="text" data-i18n-placeholder="searchPlaceholder" placeholder="جستجو در چت‌ها و اتاق‌ها..." />
+            <input id="searchInput" type="text" data-i18n-placeholder="searchPlaceholder" placeholder="Search chats & rooms..." />
           </div>
         </div>
 
         <div class="filter-tabs">
-          <button class="tab-btn active" data-tab="all" data-i18n="tabAll">همه</button>
-          <button class="tab-btn" data-tab="chats" data-i18n="tabChats">چت‌ها</button>
-          <button class="tab-btn" data-tab="rooms" data-i18n="tabRooms">ویس‌روم</button>
+          <button class="tab-btn active" data-tab="all" data-i18n="tabAll">All</button>
+          <button class="tab-btn" data-tab="chats" data-i18n="tabChats">Chats</button>
+          <button class="tab-btn" data-tab="rooms" data-i18n="tabRooms">Rooms</button>
         </div>
 
         <div id="lanDiscoverySection" class="lan-section hidden">
-          <div class="section-label" data-i18n="lanDiscovered">اتاق‌های محلی کشف‌شده (LAN)</div>
+          <div class="section-label" data-i18n="lanDiscovered">Discovered LAN Rooms</div>
           <div id="lanRoomsList" class="lan-list"></div>
         </div>
 
         <div id="roomsList" class="rooms-list"></div>
       </aside>
 
-      <!-- Column 2: Center Chat Timeline -->
+      <!-- Column 2: Center Chat Timeline + Optional Live Screen Share Stage -->
       <main class="chat-pane">
         <div class="chat-header">
           <div class="chat-header-info">
@@ -82,14 +82,26 @@
                 <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
                 <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
               </svg>
-              <span id="btnJoinVoiceText" data-i18n="joinVoice">ورود به ویس</span>
+              <span id="btnJoinVoiceText" data-i18n="joinVoice">Join Voice</span>
             </button>
-            <button id="btnToggleVoicePanel" class="icon-btn" title="Toggle Voice Menu">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="4" width="18" height="16" rx="3"></rect>
-                <path d="M15 4v16"></path>
-              </svg>
-            </button>
+          </div>
+        </div>
+
+        <!-- Screen Share Live Stage (Animated, visible only when active) -->
+        <div id="screenStage" class="screen-stage collapsed">
+          <div class="screen-stage-bar">
+            <div class="screen-stage-meta">
+              <span class="live-dot"></span>
+              <span id="screenPresenterLabel">Screen Share</span>
+              <span id="screenResolutionChip" class="meta-chip">0×0</span>
+            </div>
+            <div class="screen-stage-actions">
+              <button id="btnExpandScreen" class="btn-ghost-sm" data-i18n="expand">Expand</button>
+              <button id="btnHideScreen" class="icon-btn-sm" title="Close Stage">&times;</button>
+            </div>
+          </div>
+          <div class="screen-stage-canvas">
+            <img id="screenStageImg" alt="Shared Screen" />
           </div>
         </div>
 
@@ -97,7 +109,7 @@
 
         <div id="replyBar" class="reply-bar hidden">
           <div class="reply-bar-content">
-            <span class="reply-label" data-i18n="replyingTo">پاسخ به:</span>
+            <span class="reply-label" data-i18n="replyingTo">Replying to:</span>
             <span id="replyPreviewText" class="reply-text"></span>
           </div>
           <button id="btnCancelReply" class="icon-btn-sm">&times;</button>
@@ -109,7 +121,7 @@
               <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
             </svg>
           </button>
-          <input id="messageInput" type="text" data-i18n-placeholder="writeMessage" placeholder="پیامی بنویسید..." />
+          <input id="messageInput" type="text" data-i18n-placeholder="writeMessage" placeholder="Write a message..." />
           <button id="btnRecordVoiceNote" class="icon-btn" title="Voice Note">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="9" y="2" width="6" height="12" rx="3"></rect>
@@ -125,78 +137,81 @@
         </div>
       </main>
 
-      <!-- Column 3: Dedicated Voice Room / Voice Chat Menu -->
-      <aside id="voicePanel" class="voice-panel">
-        <div class="voice-header">
-          <div class="voice-title-row">
-            <h3 id="voicePanelTitle" data-i18n="voiceRoom">اتاق صوتی</h3>
-            <span class="e2ee-tag">E2EE</span>
+      <!-- Column 3: Collapsible Voice Room Panel (appears smoothly ONLY when in voice!) -->
+      <aside id="voicePanel" class="voice-panel collapsed" aria-hidden="true">
+        <div class="voice-panel-inner">
+          <div class="voice-header">
+            <div class="voice-title-row">
+              <h3 id="voicePanelTitle" data-i18n="voiceRoom">Voice Room</h3>
+              <span class="e2ee-tag">E2EE</span>
+            </div>
+            <div id="telemetryPill" class="telemetry-pill">
+              <span class="signal-bars">lll</span>
+              <span id="telemetryText">P2P • 0 ms • 0 kbps</span>
+            </div>
           </div>
-          <div id="telemetryPill" class="telemetry-pill">
-            <span class="signal-bars">lll</span>
-            <span id="telemetryText">P2P • 0 ms • 0 kbps</span>
-          </div>
-        </div>
 
-        <div class="bandwidth-bar">
-          <span class="bw-label" data-i18n="bandwidth">پهنای باند:</span>
-          <div class="bw-pills">
-            <button class="bw-pill" data-bw="UltraLow12">12k</button>
-            <button class="bw-pill active" data-bw="Balanced20">20k</button>
-            <button class="bw-pill" data-bw="Crisp32">32k</button>
+          <div class="bandwidth-bar">
+            <span class="bw-label" data-i18n="bandwidth">Bandwidth:</span>
+            <div class="bw-pills">
+              <button class="bw-pill" data-bw="UltraLow12">12k</button>
+              <button class="bw-pill active" data-bw="Balanced20">20k</button>
+              <button class="bw-pill" data-bw="Crisp32">32k</button>
+            </div>
           </div>
-        </div>
 
-        <div id="voicePeersGrid" class="voice-peers-grid"></div>
+          <div id="voicePeersGrid" class="voice-peers-grid"></div>
 
-        <div class="mic-meter-wrap">
-          <div class="mic-meter-label">
-            <span data-i18n="micInput">ورودی میکروفون</span>
-            <span id="pttHint" class="ptt-hint">VAD / DTX</span>
+          <div class="mic-meter-wrap">
+            <div class="mic-meter-label">
+              <span data-i18n="micInput">Mic Input</span>
+              <span id="pttHint" class="ptt-hint">VAD / DTX</span>
+            </div>
+            <div class="mic-meter-track">
+              <div id="micMeterFill" class="mic-meter-fill"></div>
+            </div>
           </div>
-          <div class="mic-meter-track">
-            <div id="micMeterFill" class="mic-meter-fill"></div>
-          </div>
-        </div>
 
-        <div class="voice-dock">
-          <button id="btnMute" class="dock-btn" title="Mute">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="9" y="2" width="6" height="12" rx="3"></rect>
-              <path d="M5 10a7 7 0 0 0 14 0M12 17v5"></path>
-            </svg>
-          </button>
-          <button id="btnDeafen" class="dock-btn" title="Deafen">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
-              <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
-            </svg>
-          </button>
-          <button id="btnVadToggle" class="dock-btn active" title="VAD / Noise Gate">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M2 12h3M7 8v8M12 4v16M17 8v8M22 12h-3"></path>
-            </svg>
-          </button>
-          <button id="btnVoiceInvite" class="dock-btn" title="Copy Invite">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
-              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
-            </svg>
-          </button>
-          <button id="btnLeaveVoice" class="dock-btn dock-btn--danger" title="Leave Voice">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path>
-              <line x1="23" y1="1" x2="1" y2="23"></line>
-            </svg>
-          </button>
+          <div class="voice-dock">
+            <button id="btnMute" class="dock-btn" title="Mute">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+                <path d="M5 10a7 7 0 0 0 14 0M12 17v5"></path>
+              </svg>
+            </button>
+            <button id="btnDeafen" class="dock-btn" title="Deafen">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
+                <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
+              </svg>
+            </button>
+            <button id="btnScreenShare" class="dock-btn" title="Share Screen" data-i18n-title="shareScreen">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                <path d="M8 21h8M12 17v4"></path>
+                <path d="m9 10 3-3 3 3M12 7v6"></path>
+              </svg>
+            </button>
+            <button id="btnVadToggle" class="dock-btn active" title="VAD / Noise Gate">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M2 12h3M7 8v8M12 4v16M17 8v8M22 12h-3"></path>
+              </svg>
+            </button>
+            <button id="btnLeaveVoice" class="dock-btn dock-btn--danger" title="Leave Voice">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path>
+                <line x1="23" y1="1" x2="1" y2="23"></line>
+              </svg>
+            </button>
+          </div>
         </div>
       </aside>
     </div>
   </div>
 
   <!-- Telegram-Style Slide-Out Drawer -->
-  <div id="drawerBackdrop" class="backdrop hidden"></div>
-  <nav id="sideDrawer" class="drawer hidden">
+  <div id="drawerBackdrop" class="backdrop"></div>
+  <nav id="sideDrawer" class="drawer">
     <div class="drawer-header">
       <div id="drawerAvatar" class="avatar-lg">G</div>
       <div>
@@ -205,11 +220,11 @@
       </div>
     </div>
     <div class="drawer-items">
-      <button id="drawerHostRoom" class="drawer-item" data-i18n="hostNewRoom">ساخت اتاق جدید (Host)</button>
-      <button id="drawerJoinRoom" class="drawer-item" data-i18n="joinWithInvite">ورود با لینک / کد دعوت</button>
-      <button id="drawerSettings" class="drawer-item" data-i18n="settings">تنظیمات صدا، شبکه و پروفایل</button>
-      <button id="drawerToggleTheme" class="drawer-item" data-i18n="toggleTheme">تغییر تم (تیره / روشن)</button>
-      <button id="drawerToggleLang" class="drawer-item" data-i18n="toggleLang">تغییر زبان (فارسی / English)</button>
+      <button id="drawerHostRoom" class="drawer-item" data-i18n="hostNewRoom">Host New Room</button>
+      <button id="drawerJoinRoom" class="drawer-item" data-i18n="joinWithInvite">Join with Invite Code</button>
+      <button id="drawerSettings" class="drawer-item" data-i18n="settings">Audio, Network & Profile Settings</button>
+      <button id="drawerToggleTheme" class="drawer-item" data-i18n="toggleTheme">Toggle Theme (Dark / Light)</button>
+      <button id="drawerToggleLang" class="drawer-item" data-i18n="toggleLang">Language: English / فارسی</button>
     </div>
     <div class="drawer-footer">
       <div>Graph Desktop • Local-First E2EE</div>
@@ -218,105 +233,120 @@
   </nav>
 
   <!-- Modal: Host Room -->
-  <div id="modalHost" class="modal hidden">
+  <div id="modalHost" class="modal">
     <div class="modal-card">
       <div class="modal-head">
-        <h3 data-i18n="hostNewRoom">ساخت اتاق جدید</h3>
+        <h3 data-i18n="hostNewRoom">Host New Room</h3>
         <button class="icon-btn-sm modal-close">&times;</button>
       </div>
       <div class="modal-body">
         <label class="field">
-          <span data-i18n="roomName">نام اتاق / گروه</span>
-          <input id="hostRoomName" type="text" placeholder="مثلاً: گپ بچه‌ها" />
+          <span data-i18n="roomName">Room / Group Name</span>
+          <input id="hostRoomName" type="text" placeholder="e.g. Squad Lounge" />
         </label>
         <label class="field">
-          <span data-i18n="connectionMode">حالت اتصال</span>
+          <span data-i18n="connectionMode">Connection Mode</span>
           <select id="hostMode">
-            <option value="lan" data-i18n="modeLan">شبکه محلی / IP مستقیم (P2P)</option>
-            <option value="relay" data-i18n="modeRelay">از طریق سرور رله داخلی (Relay)</option>
+            <option value="lan" data-i18n="modeLan">Direct Host on This PC (LAN / Domestic Net + UPnP)</option>
+            <option value="relay" data-i18n="modeRelay">Domestic / Self-Hosted Relay Node</option>
           </select>
         </label>
         <label id="hostPortField" class="field">
-          <span data-i18n="listenPort">پورت (پیش‌فرض 47200)</span>
+          <span data-i18n="listenPort">Listen Port (TCP+UDP, default 47200)</span>
           <input id="hostPort" type="number" value="47200" />
         </label>
         <label id="hostRelayField" class="field hidden">
-          <span data-i18n="relayAddress">آدرس سرور رله (IP:Port)</span>
+          <span data-i18n="relayAddress">Relay Server Address (IP:Port)</span>
           <input id="hostRelayAddr" type="text" placeholder="192.168.1.50:47210" />
         </label>
+        <div class="host-hint" id="hostHintText" data-i18n="hostHint">
+          Graph automatically tries local UPnP port forwarding so friends on domestic networks can join your invite link directly.
+        </div>
       </div>
       <div class="modal-foot">
-        <button id="btnConfirmHost" class="btn-primary" data-i18n="createAndCopy">ساخت اتاق و کپی کد دعوت</button>
+        <button id="btnConfirmHost" class="btn-primary" data-i18n="createAndCopy">Create & Copy Invite Link</button>
       </div>
     </div>
   </div>
 
   <!-- Modal: Join Room -->
-  <div id="modalJoin" class="modal hidden">
+  <div id="modalJoin" class="modal">
     <div class="modal-card">
       <div class="modal-head">
-        <h3 data-i18n="joinWithInvite">ورود با کد دعوت</h3>
+        <h3 data-i18n="joinWithInvite">Join with Invite Code</h3>
         <button class="icon-btn-sm modal-close">&times;</button>
       </div>
       <div class="modal-body">
         <label class="field">
-          <span data-i18n="pasteInvite">لینک یا کد دعوت دوستتان را اینجا قرار دهید</span>
+          <span data-i18n="pasteInvite">Paste invite link or code from your friend</span>
           <textarea id="joinInviteInput" rows="3" placeholder="graph://join/192.168.1.15:47200?n=...#..."></textarea>
         </label>
       </div>
       <div class="modal-foot">
-        <button id="btnConfirmJoin" class="btn-primary" data-i18n="joinNow">اتصال به اتاق</button>
+        <button id="btnConfirmJoin" class="btn-primary" data-i18n="joinNow">Connect to Room</button>
       </div>
     </div>
   </div>
 
   <!-- Modal: Settings -->
-  <div id="modalSettings" class="modal hidden">
+  <div id="modalSettings" class="modal">
     <div class="modal-card">
       <div class="modal-head">
-        <h3 data-i18n="settings">تنظیمات</h3>
+        <h3 data-i18n="settings">Settings</h3>
         <button class="icon-btn-sm modal-close">&times;</button>
       </div>
       <div class="modal-body">
         <label class="field">
-          <span data-i18n="displayName">نام نمایشی شما</span>
+          <span data-i18n="displayName">Your Display Name</span>
           <input id="setDisplayName" type="text" />
         </label>
         <label class="field">
-          <span data-i18n="micDevice">میکروفون</span>
+          <span data-i18n="micDevice">Microphone</span>
           <select id="setMicDevice"></select>
         </label>
         <label class="field">
-          <span data-i18n="speakerDevice">خروجی صدا (هدفون/اسپیکر)</span>
+          <span data-i18n="speakerDevice">Speaker / Headset</span>
           <select id="setSpeakerDevice"></select>
         </label>
         <label class="field">
-          <span data-i18n="voiceBitrate">پروفایل مصرف اینترنت ویس</span>
+          <span data-i18n="voiceBitrate">Voice Bandwidth Profile</span>
           <select id="setBandwidth">
-            <option value="UltraLow12">حداقل مصرف (12 kbps Opus + DTX)</option>
-            <option value="Balanced20">متعادل پیشنهادی (20 kbps Opus + DTX)</option>
-            <option value="Crisp32">کیفیت بالا (32 kbps Opus + DTX)</option>
+            <option value="UltraLow12">Ultra-Low (12 kbps Opus + DTX)</option>
+            <option value="Balanced20">Balanced (20 kbps Opus + DTX)</option>
+            <option value="Crisp32">Crisp (32 kbps Opus + DTX)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span data-i18n="screenFps">Screen Share Frame Rate (Low Bandwidth)</span>
+          <select id="setScreenFps">
+            <option value="4">4 FPS (Eco)</option>
+            <option value="5">5 FPS (Balanced)</option>
+            <option value="8">8 FPS (Smooth)</option>
           </select>
         </label>
         <div class="toggle-row">
-          <span data-i18n="vadToggle">ارسال هوشمند فقط هنگام صحبت (VAD)</span>
+          <span data-i18n="vadToggle">Smart Voice Activity Detection (VAD / DTX)</span>
           <input id="setVad" type="checkbox" />
         </div>
         <div class="toggle-row">
-          <span data-i18n="noiseGate">فیلتر کاهش نویز پایه (High-Pass)</span>
+          <span data-i18n="noiseGate">High-Pass Noise Gate</span>
           <input id="setNoiseGate" type="checkbox" />
         </div>
         <div class="toggle-row">
-          <span data-i18n="pttToggle">حالت Push-to-Talk (فشردن کلید برای صحبت)</span>
+          <span data-i18n="autoUpnp">Auto Router UPnP Port Mapping</span>
+          <input id="setUpnp" type="checkbox" />
+        </div>
+        <div class="toggle-row">
+          <span data-i18n="pttToggle">Push-to-Talk Mode</span>
           <input id="setPtt" type="checkbox" />
         </div>
         <label class="field">
-          <span data-i18n="pttKey">کلید Push-to-Talk</span>
+          <span data-i18n="pttKey">Push-to-Talk Key</span>
           <input id="setPttKey" type="text" maxlength="12" value="V" />
         </label>
       </div>
       <div class="modal-foot">
-        <button id="btnSaveSettings" class="btn-primary" data-i18n="save">ذخیره تنظیمات</button>
+        <button id="btnSaveSettings" class="btn-primary" data-i18n="save">Save Settings</button>
       </div>
     </div>
   </div>

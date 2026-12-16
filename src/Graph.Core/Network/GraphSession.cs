@@ -46,6 +46,7 @@ public sealed class GraphSession : IAsyncDisposable
     private bool _inVoice;
     private bool _isMuted;
     private bool _isDeafened;
+    private bool _isScreenSharing;
 
     public GraphSession(PeerIdentity localIdentity, RoomInfo room, string downloadsDirectory)
     {
@@ -77,6 +78,7 @@ public sealed class GraphSession : IAsyncDisposable
     public event Action<ChatMessage>? MessageReceived;
     public event Action<IReadOnlyList<PeerState>>? PeersChanged;
     public event Action<string, byte[]>? VoiceFrameReceived;
+    public event Action<string, string, int, int, bool, byte[]>? ScreenFrameReceived;
     public event Action<NetworkTelemetry>? TelemetryUpdated;
     public event Action<string>? StatusMessage;
 
@@ -265,6 +267,7 @@ public sealed class GraphSession : IAsyncDisposable
                             ps.InVoice = vc.InVoice;
                             ps.IsMuted = vc.IsMuted;
                             ps.IsDeafened = vc.IsDeafened;
+                            ps.IsScreenSharing = vc.IsScreenSharing;
                             if (vc.UdpPort > 0 && _hostClients.TryGetValue(peerId, out var c))
                             {
                                 var remoteIp = ((IPEndPoint)client.Client.RemoteEndPoint!).Address;
@@ -272,6 +275,18 @@ public sealed class GraphSession : IAsyncDisposable
                             }
                             await BroadcastRoomStateAsync(ct);
                             PeersChanged?.Invoke(GetPeersSnapshot());
+                        }
+                        break;
+                    }
+                    case ControlPacketType.ScreenFrame:
+                    {
+                        var sf = PacketCodec.DeserializeJson<ScreenFramePayload>(env.Payload);
+                        if (sf is not null && peerId is not null)
+                        {
+                            var senderName = _peers.TryGetValue(peerId, out var ps) ? ps.DisplayName : peerId;
+                            if (ps is not null) ps.IsScreenSharing = !sf.IsStop;
+                            ScreenFrameReceived?.Invoke(peerId, senderName, sf.Width, sf.Height, sf.IsStop, sf.JpegBytes);
+                            await BroadcastToOtherHostClientsAsync(peerId, env, ct);
                         }
                         break;
                     }
@@ -373,7 +388,7 @@ public sealed class GraphSession : IAsyncDisposable
                             if (isNew)
                             {
                                 await SendControlAsync(ControlPacketType.VoiceControl,
-                                    PacketCodec.SerializeJson(new VoiceControlPayload(_inVoice, _isMuted, _isDeafened, ActualUdpPort)), ct);
+                                    PacketCodec.SerializeJson(new VoiceControlPayload(_inVoice, _isMuted, _isDeafened, ActualUdpPort, _isScreenSharing)), ct);
                             }
                         }
                         break;
@@ -402,6 +417,7 @@ public sealed class GraphSession : IAsyncDisposable
                             ps.InVoice = vc.InVoice;
                             ps.IsMuted = vc.IsMuted;
                             ps.IsDeafened = vc.IsDeafened;
+                            ps.IsScreenSharing = vc.IsScreenSharing;
                             PeersChanged?.Invoke(GetPeersSnapshot());
                         }
                         break;
@@ -437,6 +453,17 @@ public sealed class GraphSession : IAsyncDisposable
                         var chunk = PacketCodec.DeserializeJson<FileChunkPayload>(env.Payload);
                         if (chunk is not null && env.SenderId != _localIdentity.PeerId)
                             HandleIncomingFileChunk(chunk);
+                        break;
+                    }
+                    case ControlPacketType.ScreenFrame:
+                    {
+                        var sf = PacketCodec.DeserializeJson<ScreenFramePayload>(env.Payload);
+                        if (sf is not null && env.SenderId != _localIdentity.PeerId)
+                        {
+                            var senderName = _peers.TryGetValue(env.SenderId, out var ps) ? ps.DisplayName : env.SenderId;
+                            if (ps is not null) ps.IsScreenSharing = !sf.IsStop;
+                            ScreenFrameReceived?.Invoke(env.SenderId, senderName, sf.Width, sf.Height, sf.IsStop, sf.JpegBytes);
+                        }
                         break;
                     }
                 }
@@ -542,17 +569,19 @@ public sealed class GraphSession : IAsyncDisposable
         }
     }
 
-    public async Task SetVoiceStateAsync(bool inVoice, bool isMuted, bool isDeafened, CancellationToken ct = default)
+    public async Task SetVoiceStateAsync(bool inVoice, bool isMuted, bool isDeafened, bool isScreenSharing = false, CancellationToken ct = default)
     {
         _inVoice = inVoice;
         _isMuted = isMuted;
         _isDeafened = isDeafened;
+        _isScreenSharing = inVoice && isScreenSharing;
 
         if (_peers.TryGetValue(_localIdentity.PeerId, out var self))
         {
             self.InVoice = inVoice;
             self.IsMuted = isMuted;
             self.IsDeafened = isDeafened;
+            self.IsScreenSharing = _isScreenSharing;
             if (!inVoice || isMuted)
                 self.IsSpeaking = false;
         }
@@ -564,10 +593,16 @@ public sealed class GraphSession : IAsyncDisposable
         else
         {
             await SendControlAsync(ControlPacketType.VoiceControl,
-                PacketCodec.SerializeJson(new VoiceControlPayload(inVoice, isMuted, isDeafened, ActualUdpPort)), ct);
+                PacketCodec.SerializeJson(new VoiceControlPayload(inVoice, isMuted, isDeafened, ActualUdpPort, _isScreenSharing)), ct);
         }
 
         PeersChanged?.Invoke(GetPeersSnapshot());
+    }
+
+    public async Task SendScreenFrameAsync(int width, int height, byte[] jpegBytes, bool isStop = false, CancellationToken ct = default)
+    {
+        var payload = PacketCodec.SerializeJson(new ScreenFramePayload(width, height, isStop, jpegBytes));
+        await SendControlAsync(ControlPacketType.ScreenFrame, payload, ct);
     }
 
     public async Task SendVoiceFrameAsync(byte[] opusFrame, bool isSpeaking, CancellationToken ct = default)
