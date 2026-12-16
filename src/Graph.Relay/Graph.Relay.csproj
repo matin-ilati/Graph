@@ -9,4 +9,10 @@
   <ItemGroup>
     <ProjectReference Include="..\Graph.Core\Graph.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\..\server-kit\*">
+      <Link>%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
 </Project>

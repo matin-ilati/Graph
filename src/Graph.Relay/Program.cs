@@ -1,3 +1,4 @@
+using Graph.Core.Discovery;
 using Graph.Relay;
 
 var port = 47210;
@@ -10,11 +11,13 @@ for (int i = 0; i < args.Length - 1; i++)
 await using var relay = new GraphRelayServer(port);
 relay.Start();
 
-Console.WriteLine("==========================================");
+var localIp = LanDiscoveryService.GetPreferredLocalIpAddress();
+Console.WriteLine("==================================================");
 Console.WriteLine("  Graph Blind Relay Node (E2EE Zero-Trust)");
-Console.WriteLine($"  Listening on TCP port: {relay.ActualPort}");
+Console.WriteLine($"  Local LAN IP (for Modem Forward): {localIp}");
+Console.WriteLine($"  Listening on TCP port:            {relay.ActualPort}");
 Console.WriteLine("  Press Ctrl+C to stop.");
-Console.WriteLine("==========================================");
+Console.WriteLine("==================================================");
 
 var stop = new TaskCompletionSource();
 Console.CancelKeyPress += (_, e) =>
