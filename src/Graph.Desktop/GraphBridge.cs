@@ -130,11 +130,16 @@ public sealed class GraphBridge : IAsyncDisposable
                         payload.GetProperty("name").GetString() ?? "Graph Room",
                         payload.TryGetProperty("port", out var pt) ? pt.GetInt32() : _settings.DefaultListenPort,
                         payload.TryGetProperty("mode", out var md) ? md.GetString() ?? "lan" : "lan",
-                        payload.TryGetProperty("relay", out var rl) ? rl.GetString() ?? "" : "");
+                        payload.TryGetProperty("relay", out var rl) ? rl.GetString() ?? "" : "",
+                        payload.TryGetProperty("hostIp", out var hi) ? hi.GetString() : null);
                     break;
 
                 case "joinRoom":
                     await JoinRoomAsync(payload.GetProperty("invite").GetString() ?? "");
+                    break;
+
+                case "reconnectRoom":
+                    await ReconnectActiveRoomAsync();
                     break;
 
                 case "sendMessage":
@@ -244,6 +249,7 @@ public sealed class GraphBridge : IAsyncDisposable
             identity = new { _identity.PeerId, _identity.DisplayName },
             settings = _settings,
             localIp = LanDiscoveryService.GetPreferredLocalIpAddress(),
+            localInterfaces = LanDiscoveryService.GetLocalInterfaces(),
             wanIp = _detectedWanIp,
             rooms,
             activeRoomId = _activeRoomId,
@@ -270,9 +276,18 @@ public sealed class GraphBridge : IAsyncDisposable
         room.UnreadCount = 0;
         await _store.UpsertRoomAsync(room);
 
-        if (_activeSession is null || _activeSession.Room.RoomId != room.RoomId)
+        string? connectionError = null;
+        if (_activeSession is null || _activeSession.Room.RoomId != room.RoomId || !_activeSession.IsConnected)
         {
-            await SwitchSessionAsync(room);
+            try
+            {
+                await SwitchSessionAsync(room);
+            }
+            catch (Exception ex)
+            {
+                connectionError = ex.Message;
+                PostEvent("toast", new { type = "error", message = ex.Message });
+            }
         }
 
         var messages = await _store.GetMessagesAsync(roomId);
@@ -281,11 +296,27 @@ public sealed class GraphBridge : IAsyncDisposable
             room,
             inviteLink = room.RoomId == "saved-notes" ? "" : GraphCrypto.CreateInviteLink(room),
             messages = messages.Select(ToUiMessage),
-            peers = _activeSession?.GetPeersSnapshot() ?? Array.Empty<PeerState>()
+            peers = _activeSession?.GetPeersSnapshot() ?? Array.Empty<PeerState>(),
+            connected = room.RoomId == "saved-notes" || (_activeSession?.IsConnected ?? false),
+            connectionError
         });
     }
 
-    private async Task HostRoomAsync(string name, int port, string mode, string relayEndpoint)
+    private async Task ReconnectActiveRoomAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_activeRoomId) || _activeRoomId == "saved-notes")
+            return;
+
+        var rooms = await _store.GetRoomsAsync();
+        var room = rooms.FirstOrDefault(r => r.RoomId == _activeRoomId);
+        if (room is null)
+            return;
+
+        await SwitchSessionAsync(room);
+        PostEvent("connectionState", new { roomId = room.RoomId, connected = _activeSession?.IsConnected ?? false });
+    }
+
+    private async Task HostRoomAsync(string name, int port, string mode, string relayEndpoint, string? selectedHostIp = null)
     {
         var key = GraphCrypto.GenerateRoomKey();
         var connMode = mode == "relay" ? RoomConnectionMode.Relay : RoomConnectionMode.LanDirect;
@@ -298,11 +329,15 @@ public sealed class GraphBridge : IAsyncDisposable
                 throw new InvalidOperationException("Invalid relay address. Example: 192.168.1.50:47210");
         }
 
+        var hostIp = string.IsNullOrWhiteSpace(selectedHostIp)
+            ? LanDiscoveryService.GetPreferredLocalIpAddress()
+            : selectedHostIp.Trim();
+
         var room = new RoomInfo
         {
             RoomId = Guid.NewGuid().ToString("N")[..12],
             Name = string.IsNullOrWhiteSpace(name) ? "Graph Room" : name.Trim(),
-            HostAddress = LanDiscoveryService.GetPreferredLocalIpAddress(),
+            HostAddress = hostIp,
             HostPort = port > 0 ? port : 47200,
             RelayAddress = relayHost,
             RelayPort = relayPort,
@@ -341,13 +376,15 @@ public sealed class GraphBridge : IAsyncDisposable
             RoomKeyBase64 = target.RoomKeyBase64,
             Mode = target.Mode,
             IsHost = false,
-            LastMessagePreview = "Joined room"
+            LastMessagePreview = "Connected"
         };
 
+        // Connect FIRST before saving — so unreachable rooms show clear error instead of fake 1-member room
+        await SwitchSessionAsync(room);
         await _store.UpsertRoomAsync(room);
         _activeRoomId = room.RoomId;
-        await SwitchSessionAsync(room);
 
+        await Task.Delay(120);
         var rooms = await _store.GetRoomsAsync();
         PostEvent("roomsUpdated", rooms);
         await SelectRoomAsync(room.RoomId);
@@ -390,10 +427,19 @@ public sealed class GraphBridge : IAsyncDisposable
             });
         };
         session.TelemetryUpdated += t => PostEvent("telemetry", t);
+        session.ConnectionChanged += connected => PostEvent("connectionState", new { roomId = room.RoomId, connected });
         session.StatusMessage += s => PostEvent("toast", new { type = "info", message = s });
 
-        _activeSession = session;
-        await session.StartAsync();
+        try
+        {
+            await session.StartAsync();
+            _activeSession = session;
+        }
+        catch
+        {
+            await session.DisposeAsync();
+            throw;
+        }
 
         // Update actual bound port if host fell back to ephemeral port
         if (room.IsHost && session.ActualListenPort > 0 && room.HostPort != session.ActualListenPort)

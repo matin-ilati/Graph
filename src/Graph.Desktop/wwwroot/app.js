@@ -20,7 +20,9 @@
       autoUpnpEnabled: true
     },
     localIp: "127.0.0.1",
+    localInterfaces: [],
     wanIp: null,
+    isConnected: true,
     rooms: [],
     lanRooms: [],
     activeRoomId: null,
@@ -177,10 +179,14 @@
     el("activeRoomTitle").textContent = room.name;
     const voiceCount = state.peers.filter((p) => p.inVoice).length;
     const totalCount = Math.max(1, state.peers.length);
-    el("activeRoomSubtitle").textContent =
-      room.roomId === "saved-notes"
-        ? "Local Encrypted Storage (SQLite)"
-        : `${totalCount} ${t("members")} • ${voiceCount} ${t("inVoiceCount")} • ${room.mode}`;
+    const connText = room.roomId === "saved-notes"
+      ? "Local Encrypted Storage (SQLite)"
+      : state.isConnected
+        ? `${totalCount} ${t("members")} • ${voiceCount} ${t("inVoiceCount")} • ${room.mode}`
+        : `${t("disconnected")} • ${room.hostAddress}:${room.hostPort}`;
+    el("activeRoomSubtitle").textContent = connText;
+
+    el("btnReconnect").classList.toggle("hidden", room.roomId === "saved-notes" || state.isConnected);
 
     const badge = el("networkBadgeText");
     badge.textContent =
@@ -395,13 +401,13 @@
     el("drawerBackdrop").classList.remove("open");
   }
 
-  function showToast(msg) {
+  function showToast(msg, type = "info") {
     const box = el("toastContainer");
     const node = document.createElement("div");
-    node.className = "toast";
+    node.className = "toast" + (type === "error" ? " toast--error" : "");
     node.textContent = msg;
     box.appendChild(node);
-    setTimeout(() => node.remove(), 4200);
+    setTimeout(() => node.remove(), type === "error" ? 6500 : 4200);
   }
 
   function formatShortTime(iso) {
@@ -426,12 +432,33 @@
   el("drawerBackdrop").onclick = closeAllModalsAndDrawer;
   document.querySelectorAll(".modal-close").forEach((b) => (b.onclick = closeAllModalsAndDrawer));
 
-  el("btnQuickHost").onclick = () => openModal("modalHost");
+  function populateHostInterfaces() {
+    const sel = el("hostIpSelect");
+    if (!sel) return;
+    sel.innerHTML = "";
+    const list = state.localInterfaces || [];
+    if (list.length === 0) {
+      const opt = document.createElement("option");
+      opt.value = state.localIp;
+      opt.textContent = state.localIp;
+      sel.appendChild(opt);
+      return;
+    }
+    list.forEach((iface) => {
+      const opt = document.createElement("option");
+      opt.value = iface.ipAddress;
+      opt.textContent = `${iface.name} — ${iface.ipAddress}${iface.isVirtual ? " (Virtual)" : ""}`;
+      sel.appendChild(opt);
+    });
+  }
+
+  el("btnQuickHost").onclick = () => { populateHostInterfaces(); openModal("modalHost"); };
   el("btnQuickJoin").onclick = () => openModal("modalJoin");
+  el("btnReconnect").onclick = () => post("reconnectRoom");
   el("btnTopProfile").onclick = openProfileModal;
   el("drawerHeaderBtn").onclick = () => { closeAllModalsAndDrawer(); openProfileModal(); };
   el("drawerProfile").onclick = () => { closeAllModalsAndDrawer(); openProfileModal(); };
-  el("drawerHostRoom").onclick = () => { closeAllModalsAndDrawer(); openModal("modalHost"); };
+  el("drawerHostRoom").onclick = () => { closeAllModalsAndDrawer(); populateHostInterfaces(); openModal("modalHost"); };
   el("drawerJoinRoom").onclick = () => { closeAllModalsAndDrawer(); openModal("modalJoin"); };
   el("drawerSettings").onclick = () => { closeAllModalsAndDrawer(); populateSettingsModal(); openModal("modalSettings"); };
 
@@ -473,6 +500,7 @@
     const isRelay = e.target.value === "relay";
     el("hostRelayField").classList.toggle("hidden", !isRelay);
     el("hostPortField").classList.toggle("hidden", isRelay);
+    el("hostIpField").classList.toggle("hidden", isRelay);
   };
 
   el("btnConfirmHost").onclick = () => {
@@ -480,7 +508,8 @@
       name: el("hostRoomName").value || "Graph Room",
       port: parseInt(el("hostPort").value, 10) || 47200,
       mode: el("hostMode").value,
-      relay: el("hostRelayAddr").value.trim()
+      relay: el("hostRelayAddr").value.trim(),
+      hostIp: el("hostIpSelect").value
     });
     closeAllModalsAndDrawer();
   };
@@ -606,6 +635,7 @@
           state.identity = payload.identity;
           state.settings = payload.settings;
           state.localIp = payload.localIp;
+          state.localInterfaces = payload.localInterfaces || [];
           state.wanIp = payload.wanIp || null;
           state.rooms = payload.rooms || [];
           state.activeRoomId = payload.activeRoomId;
@@ -640,11 +670,19 @@
           state.activeRoomId = payload.room.roomId;
           state.messages = payload.messages || [];
           state.peers = payload.peers || [];
+          state.isConnected = payload.connected !== false;
           el("screenStage").classList.add("collapsed");
           renderRooms();
           renderHeader();
           renderMessages();
           renderVoicePeers();
+          break;
+
+        case "connectionState":
+          if (payload.roomId === state.activeRoomId) {
+            state.isConnected = !!payload.connected;
+            renderHeader();
+          }
           break;
 
         case "messageReceived":
@@ -712,7 +750,7 @@
           break;
 
         case "toast":
-          showToast(payload.copied ? `${t("inviteCopied")} (${payload.message})` : payload.message);
+          showToast(payload.copied ? `${t("inviteCopied")} (${payload.message})` : payload.message, payload.type || "info");
           break;
       }
     });

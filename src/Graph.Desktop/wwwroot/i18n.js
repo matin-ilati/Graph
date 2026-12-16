@@ -57,7 +57,10 @@ window.GRAPH_I18N = {
     bioStatus: "Status / Bio",
     peerIdLabel: "Your Peer ID (Local Identity)",
     copy: "Copy",
-    saveProfile: "Save Profile"
+    saveProfile: "Save Profile",
+    hostInterface: "Host Network IP (Send this to friends)",
+    reconnect: "Reconnect",
+    disconnected: "Disconnected"
   },
   fa: {
     appName: "گراف",
@@ -117,6 +120,9 @@ window.GRAPH_I18N = {
     bioStatus: "وضعیت / بیو",
     peerIdLabel: "شناسه محلی شما (Peer ID)",
     copy: "کپی",
-    saveProfile: "ذخیره پروفایل"
+    saveProfile: "ذخیره پروفایل",
+    hostInterface: "آی‌پی شبکه میزبان (لینک با این IP ساخته می‌شود)",
+    reconnect: "اتصال مجدد",
+    disconnected: "قطع ارتباط"
   }
 };

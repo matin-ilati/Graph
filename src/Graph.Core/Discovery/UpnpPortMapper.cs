@@ -42,20 +42,31 @@ public static class UpnpPortMapper
 
     private static async Task<Uri?> DiscoverIgdControlUrlAsync(CancellationToken ct)
     {
-        const string searchRequest =
-            "M-SEARCH * HTTP/1.1\r\n" +
-            "HOST: 239.255.255.250:1900\r\n" +
-            "MAN: \"ssdp:discover\"\r\n" +
-            "MX: 2\r\n" +
-            "ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n";
+        var searchTargets = new[]
+        {
+            "urn:schemas-upnp-org:device:InternetGatewayDevice:1",
+            "urn:schemas-upnp-org:device:InternetGatewayDevice:2",
+            "urn:schemas-upnp-org:service:WANIPConnection:1"
+        };
 
         using var udp = new UdpClient(0);
-        udp.Client.ReceiveTimeout = 1800;
-        var bytes = Encoding.ASCII.GetBytes(searchRequest);
-        await udp.SendAsync(bytes, new IPEndPoint(IPAddress.Parse(SsdpMulticastIp), SsdpPort), ct);
+        udp.Client.ReceiveTimeout = 2000;
+        var endpoint = new IPEndPoint(IPAddress.Parse(SsdpMulticastIp), SsdpPort);
+
+        foreach (var st in searchTargets)
+        {
+            var req =
+                "M-SEARCH * HTTP/1.1\r\n" +
+                "HOST: 239.255.255.250:1900\r\n" +
+                "MAN: \"ssdp:discover\"\r\n" +
+                "MX: 2\r\n" +
+                $"ST: {st}\r\n\r\n";
+            var bytes = Encoding.ASCII.GetBytes(req);
+            await udp.SendAsync(bytes, endpoint, ct);
+        }
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(1800);
+        timeoutCts.CancelAfter(2200);
 
         while (!timeoutCts.IsCancellationRequested)
         {

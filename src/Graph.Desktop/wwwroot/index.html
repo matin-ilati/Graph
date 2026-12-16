@@ -78,6 +78,7 @@
             <div id="activeRoomSubtitle" class="room-subtitle">—</div>
           </div>
           <div class="chat-header-actions">
+            <button id="btnReconnect" class="btn-ghost-sm btn-reconnect hidden" data-i18n="reconnect">Reconnect</button>
             <button id="btnCopyInvite" class="icon-btn" title="Copy Invite Link" data-i18n-title="copyInvite">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
@@ -308,6 +309,10 @@
             <option value="lan" data-i18n="modeLan">Direct Host on This PC (LAN / Domestic Net + UPnP)</option>
             <option value="relay" data-i18n="modeRelay">Domestic / Self-Hosted Relay Node</option>
           </select>
+        </label>
+        <label id="hostIpField" class="field">
+          <span data-i18n="hostInterface">Host Network IP (Send this to friends)</span>
+          <select id="hostIpSelect"></select>
         </label>
         <label id="hostPortField" class="field">
           <span data-i18n="listenPort">Listen Port (TCP+UDP, default 47200)</span>

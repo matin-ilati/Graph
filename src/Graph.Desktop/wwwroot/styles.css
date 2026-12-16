@@ -1389,6 +1389,17 @@ body {
   animation: msgIn 0.2s var(--ease-smooth) both;
 }
 
+.toast--error {
+  border-color: var(--danger);
+  background: rgba(127, 29, 29, 0.92);
+  color: #fee2e2;
+}
+
+.btn-reconnect {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 @keyframes msgIn {
   from {
     opacity: 0;

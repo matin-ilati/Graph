@@ -68,36 +68,35 @@ public sealed class LanDiscoveryService : IDisposable
             .ToList();
     }
 
-    public static string GetPreferredLocalIpAddress()
+    public sealed record LocalInterfaceInfo(string Name, string IpAddress, bool IsVirtual);
+
+    public static List<LocalInterfaceInfo> GetLocalInterfaces()
     {
+        var list = new List<LocalInterfaceInfo>();
         try
         {
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (ni.OperationalStatus != OperationalStatus.Up)
-                    continue;
-                if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
-                    continue;
-
-                var props = ni.GetIPProperties();
-                if (props.GatewayAddresses.Count == 0)
-                    continue;
-
-                foreach (var addr in props.UnicastAddresses)
-                {
-                    if (addr.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(addr.Address))
-                        return addr.Address.ToString();
-                }
-            }
-
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
-            {
                 if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback)
                     continue;
+
+                var desc = $"{ni.Name} {ni.Description}".ToLowerInvariant();
+                var isVirtual = ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel ||
+                                desc.Contains("wsl") || desc.Contains("hyper-v") || desc.Contains("vethernet") ||
+                                desc.Contains("vmware") || desc.Contains("virtualbox") || desc.Contains("docker") ||
+                                desc.Contains("loopback");
+
+                var hasGateway = ni.GetIPProperties().GatewayAddresses.Count > 0;
                 foreach (var addr in ni.GetIPProperties().UnicastAddresses)
                 {
-                    if (addr.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(addr.Address))
-                        return addr.Address.ToString();
+                    if (addr.Address.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(addr.Address))
+                        continue;
+
+                    var ip = addr.Address.ToString();
+                    if (ip.StartsWith("169.254.", StringComparison.Ordinal))
+                        continue;
+
+                    list.Add(new LocalInterfaceInfo(ni.Name, ip, isVirtual || !hasGateway));
                 }
             }
         }
@@ -105,7 +104,17 @@ public sealed class LanDiscoveryService : IDisposable
         {
         }
 
-        return "127.0.0.1";
+        return list
+            .OrderBy(x => x.IsVirtual)
+            .ThenByDescending(x => x.IpAddress.StartsWith("192.168.", StringComparison.Ordinal))
+            .ThenBy(x => x.Name)
+            .ToList();
+    }
+
+    public static string GetPreferredLocalIpAddress()
+    {
+        var interfaces = GetLocalInterfaces();
+        return interfaces.FirstOrDefault()?.IpAddress ?? "127.0.0.1";
     }
 
     private async Task ReceiveLoopAsync(UdpClient client, CancellationToken ct)

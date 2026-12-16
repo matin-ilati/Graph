@@ -97,6 +97,7 @@ public sealed class GraphSession : IAsyncDisposable
     public event Action<string, byte[]>? VoiceFrameReceived;
     public event Action<string, string, int, int, bool, byte[]>? ScreenFrameReceived;
     public event Action<NetworkTelemetry>? TelemetryUpdated;
+    public event Action<bool>? ConnectionChanged;
     public event Action<string>? StatusMessage;
 
     public IReadOnlyList<PeerState> GetPeersSnapshot() => _peers.Values.OrderBy(p => p.DisplayName).ToList();
@@ -122,8 +123,18 @@ public sealed class GraphSession : IAsyncDisposable
         if (_room.IsHost && _room.Mode != RoomConnectionMode.Relay)
         {
             await StartDirectHostAsync(_cts.Token);
-            _udpSocket = new UdpClient(ActualListenPort);
-            ActualUdpPort = ActualListenPort;
+            try
+            {
+                _udpSocket = new UdpClient(ActualListenPort);
+                ActualUdpPort = ActualListenPort;
+            }
+            catch
+            {
+                _udpSocket = new UdpClient(0);
+                ActualUdpPort = ((IPEndPoint)_udpSocket.Client.LocalEndPoint!).Port;
+            }
+            StatusMessage?.Invoke($"Hosting room on port {ActualListenPort} (UDP {ActualUdpPort})");
+            ConnectionChanged?.Invoke(true);
             _ = Task.Run(() => UdpReceiveLoopAsync(_udpSocket, _cts.Token));
             _ = Task.Run(() => TelemetryLoopAsync(_cts.Token));
         }
@@ -163,7 +174,6 @@ public sealed class GraphSession : IAsyncDisposable
         _room.HostPort = ActualListenPort;
         IsConnected = true;
 
-        StatusMessage?.Invoke($"Hosting room on port {ActualListenPort} (UDP {ActualUdpPort})");
         _ = Task.Run(() => HostAcceptLoopAsync(_tcpHostListener, ct));
         PeersChanged?.Invoke(GetPeersSnapshot());
         return Task.CompletedTask;
@@ -172,7 +182,25 @@ public sealed class GraphSession : IAsyncDisposable
     private async Task ConnectDirectClientAsync(CancellationToken ct)
     {
         _tcpClient = new TcpClient { NoDelay = true };
-        await _tcpClient.ConnectAsync(_room.HostAddress, _room.HostPort, ct);
+        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        connectCts.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            await _tcpClient.ConnectAsync(_room.HostAddress, _room.HostPort, connectCts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            _tcpClient.Dispose();
+            _tcpClient = null;
+            throw new TimeoutException($"Cannot reach {_room.HostAddress}:{_room.HostPort}. Check Windows Firewall on host, ensure same Wi-Fi/LAN, or use Relay.");
+        }
+        catch (SocketException ex)
+        {
+            _tcpClient.Dispose();
+            _tcpClient = null;
+            throw new InvalidOperationException($"Cannot connect to {_room.HostAddress}:{_room.HostPort} ({ex.SocketErrorCode}).");
+        }
+
         _remoteVoiceEndPoint = new IPEndPoint(
             ((IPEndPoint)_tcpClient.Client.RemoteEndPoint!).Address,
             _room.HostPort);
@@ -180,6 +208,7 @@ public sealed class GraphSession : IAsyncDisposable
         var stream = _tcpClient.GetStream();
         await SendHelloAsync(stream, ct);
         IsConnected = true;
+        ConnectionChanged?.Invoke(true);
         StatusMessage?.Invoke($"Connected directly to {_room.HostAddress}:{_room.HostPort}");
 
         _ = Task.Run(() => ClientReadLoopAsync(stream, isRelay: false, ct));
@@ -192,7 +221,19 @@ public sealed class GraphSession : IAsyncDisposable
         var relayPort = _room.RelayPort > 0 ? _room.RelayPort : 47210;
 
         _tcpClient = new TcpClient { NoDelay = true };
-        await _tcpClient.ConnectAsync(relayHost, relayPort, ct);
+        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        connectCts.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            await _tcpClient.ConnectAsync(relayHost, relayPort, connectCts.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            _tcpClient.Dispose();
+            _tcpClient = null;
+            throw new TimeoutException($"Cannot reach Relay {relayHost}:{relayPort}.");
+        }
+
         var stream = _tcpClient.GetStream();
 
         // Register blindly with relay using routing token (relay cannot read room key or messages)
@@ -203,6 +244,7 @@ public sealed class GraphSession : IAsyncDisposable
             new HelloPayload(_localIdentity.PeerId, _localDisplayName, _localIdentity.PublicKeyBase64, ActualUdpPort, _localBio, _localAvatarColor, _localAvatarDataUrl)), ct);
 
         IsConnected = true;
+        ConnectionChanged?.Invoke(true);
         StatusMessage?.Invoke($"Connected via encrypted Relay {relayHost}:{relayPort}");
         _ = Task.Run(() => ClientReadLoopAsync(stream, isRelay: true, ct));
         _ = Task.Run(() => PingLoopAsync(stream, isRelay: true, ct));
@@ -529,6 +571,7 @@ public sealed class GraphSession : IAsyncDisposable
         finally
         {
             IsConnected = false;
+            ConnectionChanged?.Invoke(false);
         }
     }
 
