@@ -1,0 +1,664 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Windows;
+using Graph.Audio;
+using Graph.Core.Crypto;
+using Graph.Core.Discovery;
+using Graph.Core.Models;
+using Graph.Core.Network;
+using Graph.Core.Storage;
+using Microsoft.Web.WebView2.Wpf;
+using Microsoft.Win32;
+
+namespace Graph.Desktop;
+
+/// <summary>
+/// Bridges the WebView2 UI with Graph.Core networking/E2EE/SQLite and Graph.Audio Opus voice engine.
+/// </summary>
+public sealed class GraphBridge : IAsyncDisposable
+{
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
+    };
+
+    private readonly WebView2 _webView;
+    private readonly Window _window;
+    private readonly LocalStore _store;
+    private readonly LanDiscoveryService _discovery = new();
+    private readonly VoiceEngine _voice = new();
+    private readonly string _downloadsDir;
+
+    private PeerIdentity _identity = null!;
+    private AppSettings _settings = new();
+    private GraphSession? _activeSession;
+    private string? _activeRoomId;
+    private bool _inVoice;
+    private bool _isMuted;
+    private bool _isDeafened;
+
+    public GraphBridge(WebView2 webView, Window window)
+    {
+        _webView = webView;
+        _window = window;
+        _store = new LocalStore();
+        _downloadsDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Graph",
+            "Downloads");
+        Directory.CreateDirectory(_downloadsDir);
+
+        _voice.EncodedVoiceFrameReady += OnLocalVoiceFrameReady;
+        _voice.LocalMicLevelUpdated += OnLocalMicLevelUpdated;
+        _discovery.RoomsUpdated += rooms => PostEvent("lanRooms", rooms);
+    }
+
+    public AppSettings CurrentSettings => _settings;
+
+    public async Task InitializeAsync()
+    {
+        _identity = await _store.GetOrCreateIdentityAsync();
+        _settings = await _store.GetSettingsAsync();
+        ApplyVoiceConfig();
+
+        var rooms = await _store.GetRoomsAsync();
+        if (rooms.Count == 0)
+        {
+            // Create a Telegram-style local "Saved Notes" room on first run
+            var savedRoom = new RoomInfo
+            {
+                RoomId = "saved-notes",
+                Name = _settings.Language == "fa" ? "پیام‌های ذخیره شده" : "Saved Notes",
+                HostAddress = LanDiscoveryService.GetPreferredLocalIpAddress(),
+                HostPort = _settings.DefaultListenPort,
+                RoomKeyBase64 = Convert.ToBase64String(GraphCrypto.GenerateRoomKey()),
+                Mode = RoomConnectionMode.LanDirect,
+                IsHost = true,
+                LastMessagePreview = _settings.Language == "fa" ? "فضای امن محلی شما" : "Your local encrypted space"
+            };
+            await _store.UpsertRoomAsync(savedRoom);
+            await _store.SaveMessageAsync(new ChatMessage
+            {
+                RoomId = savedRoom.RoomId,
+                SenderId = "system",
+                SenderName = "Graph",
+                Kind = ChatMessageKind.System,
+                Text = _settings.Language == "fa"
+                    ? "به گراف خوش آمدید! پیام‌ها و فایل‌های شما کاملاً محلی و رمزنگاری‌شده ذخیره می‌شوند. برای گفتگو با دوستان، یک اتاق بسازید یا کد دعوت را وارد کنید."
+                    : "Welcome to Graph! All chats are stored locally and end-to-end encrypted. Host a room or paste an invite link to connect with friends without international internet.",
+                IsOutgoing = false
+            });
+            rooms = await _store.GetRoomsAsync();
+        }
+
+        _discovery.Start(() => _activeSession?.BuildLanBeacon());
+        await SendFullStateAsync(rooms);
+    }
+
+    public void SetPushToTalkPressed(bool pressed) => _voice.SetPushToTalkPressed(pressed);
+
+    public async Task HandleWebMessageAsync(string rawJson)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(rawJson);
+            var root = doc.RootElement;
+            var action = root.GetProperty("action").GetString();
+            var payload = root.TryGetProperty("payload", out var p) ? p : default;
+
+            switch (action)
+            {
+                case "ready":
+                    await SendFullStateAsync(await _store.GetRoomsAsync());
+                    break;
+
+                case "selectRoom":
+                    await SelectRoomAsync(payload.GetProperty("roomId").GetString() ?? "");
+                    break;
+
+                case "hostRoom":
+                    await HostRoomAsync(
+                        payload.GetProperty("name").GetString() ?? "Graph Room",
+                        payload.TryGetProperty("port", out var pt) ? pt.GetInt32() : _settings.DefaultListenPort,
+                        payload.TryGetProperty("mode", out var md) ? md.GetString() ?? "lan" : "lan",
+                        payload.TryGetProperty("relay", out var rl) ? rl.GetString() ?? "" : "");
+                    break;
+
+                case "joinRoom":
+                    await JoinRoomAsync(payload.GetProperty("invite").GetString() ?? "");
+                    break;
+
+                case "sendMessage":
+                    await SendMessageAsync(
+                        payload.GetProperty("roomId").GetString() ?? "",
+                        payload.GetProperty("text").GetString() ?? "",
+                        payload.TryGetProperty("replyToId", out var rId) ? rId.GetString() : null,
+                        payload.TryGetProperty("replyToPreview", out var rPrev) ? rPrev.GetString() : null);
+                    break;
+
+                case "pickAndSendFile":
+                    await PickAndSendFileAsync(payload.GetProperty("roomId").GetString() ?? "");
+                    break;
+
+                case "openFile":
+                    OpenLocalFile(payload.GetProperty("path").GetString() ?? "");
+                    break;
+
+                case "startVoiceNote":
+                    _voice.StartVoiceNoteRecording();
+                    break;
+
+                case "stopAndSendVoiceNote":
+                    await StopAndSendVoiceNoteAsync(payload.GetProperty("roomId").GetString() ?? "");
+                    break;
+
+                case "playVoiceNote":
+                    await PlayVoiceNoteAsync(
+                        payload.GetProperty("roomId").GetString() ?? "",
+                        payload.GetProperty("messageId").GetString() ?? "");
+                    break;
+
+                case "joinVoice":
+                    await JoinVoiceAsync();
+                    break;
+
+                case "leaveVoice":
+                    await LeaveVoiceAsync();
+                    break;
+
+                case "toggleMute":
+                    await SetMuteAsync(!_isMuted, _isDeafened);
+                    break;
+
+                case "toggleDeafen":
+                    await SetMuteAsync(_isMuted, !_isDeafened);
+                    break;
+
+                case "setPeerVolume":
+                    _voice.SetPeerVolume(
+                        payload.GetProperty("peerId").GetString() ?? "",
+                        payload.GetProperty("volume").GetSingle());
+                    break;
+
+                case "updateSettings":
+                    await UpdateSettingsAsync(payload);
+                    break;
+
+                case "copyInvite":
+                    await CopyRoomInviteAsync(payload.GetProperty("roomId").GetString() ?? "");
+                    break;
+
+                case "deleteRoom":
+                    await DeleteRoomAsync(payload.GetProperty("roomId").GetString() ?? "");
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            PostEvent("toast", new { type = "error", message = ex.Message });
+        }
+    }
+
+    private async Task SendFullStateAsync(List<RoomInfo> rooms)
+    {
+        if (_activeRoomId is null && rooms.Count > 0)
+            _activeRoomId = rooms[0].RoomId;
+
+        var messages = _activeRoomId is not null
+            ? await _store.GetMessagesAsync(_activeRoomId)
+            : new List<ChatMessage>();
+
+        PostEvent("initState", new
+        {
+            identity = new { _identity.PeerId, _identity.DisplayName },
+            settings = _settings,
+            localIp = LanDiscoveryService.GetPreferredLocalIpAddress(),
+            rooms,
+            activeRoomId = _activeRoomId,
+            messages = messages.Select(ToUiMessage),
+            lanRooms = _discovery.GetActiveRooms(),
+            peers = _activeSession?.GetPeersSnapshot() ?? Array.Empty<PeerState>(),
+            inputDevices = VoiceEngine.GetInputDevices(),
+            outputDevices = VoiceEngine.GetOutputDevices(),
+            voiceState = new { inVoice = _inVoice, isMuted = _isMuted, isDeafened = _isDeafened }
+        });
+    }
+
+    private async Task SelectRoomAsync(string roomId)
+    {
+        if (string.IsNullOrWhiteSpace(roomId))
+            return;
+
+        _activeRoomId = roomId;
+        var rooms = await _store.GetRoomsAsync();
+        var room = rooms.FirstOrDefault(r => r.RoomId == roomId);
+        if (room is null)
+            return;
+
+        room.UnreadCount = 0;
+        await _store.UpsertRoomAsync(room);
+
+        if (_activeSession is null || _activeSession.Room.RoomId != room.RoomId)
+        {
+            await SwitchSessionAsync(room);
+        }
+
+        var messages = await _store.GetMessagesAsync(roomId);
+        PostEvent("roomSelected", new
+        {
+            room,
+            inviteLink = room.RoomId == "saved-notes" ? "" : GraphCrypto.CreateInviteLink(room),
+            messages = messages.Select(ToUiMessage),
+            peers = _activeSession?.GetPeersSnapshot() ?? Array.Empty<PeerState>()
+        });
+    }
+
+    private async Task HostRoomAsync(string name, int port, string mode, string relayEndpoint)
+    {
+        var key = GraphCrypto.GenerateRoomKey();
+        var connMode = mode == "relay" ? RoomConnectionMode.Relay : RoomConnectionMode.LanDirect;
+
+        string? relayHost = null;
+        int relayPort = 47210;
+        if (connMode == RoomConnectionMode.Relay)
+        {
+            if (!GraphCrypto.TryParseHostPort(relayEndpoint, 47210, out relayHost, out relayPort))
+                throw new InvalidOperationException("Invalid relay address. Example: 192.168.1.50:47210");
+        }
+
+        var room = new RoomInfo
+        {
+            RoomId = Guid.NewGuid().ToString("N")[..12],
+            Name = string.IsNullOrWhiteSpace(name) ? "Graph Room" : name.Trim(),
+            HostAddress = LanDiscoveryService.GetPreferredLocalIpAddress(),
+            HostPort = port > 0 ? port : 47200,
+            RelayAddress = relayHost,
+            RelayPort = relayPort,
+            RoomKeyBase64 = Convert.ToBase64String(key),
+            Mode = connMode,
+            IsHost = true,
+            LastMessagePreview = "Room created"
+        };
+
+        await _store.UpsertRoomAsync(room);
+        _activeRoomId = room.RoomId;
+        await SwitchSessionAsync(room);
+
+        var invite = GraphCrypto.CreateInviteLink(room);
+        await _window.Dispatcher.InvokeAsync(() => Clipboard.SetText(invite));
+
+        var rooms = await _store.GetRoomsAsync();
+        PostEvent("roomsUpdated", rooms);
+        await SelectRoomAsync(room.RoomId);
+        PostEvent("toast", new { type = "success", message = invite, copied = true });
+    }
+
+    private async Task JoinRoomAsync(string inviteText)
+    {
+        if (!GraphCrypto.TryParseInviteLink(inviteText, out var target) || target is null)
+            throw new InvalidOperationException("Invalid invite link or code.");
+
+        var room = new RoomInfo
+        {
+            RoomId = GraphCrypto.ComputeSha256Hex(Convert.FromBase64String(target.RoomKeyBase64))[..12],
+            Name = target.RoomName,
+            HostAddress = target.Host,
+            HostPort = target.Port,
+            RelayAddress = target.Mode == RoomConnectionMode.Relay ? target.Host : null,
+            RelayPort = target.Mode == RoomConnectionMode.Relay ? target.Port : 47210,
+            RoomKeyBase64 = target.RoomKeyBase64,
+            Mode = target.Mode,
+            IsHost = false,
+            LastMessagePreview = "Joined room"
+        };
+
+        await _store.UpsertRoomAsync(room);
+        _activeRoomId = room.RoomId;
+        await SwitchSessionAsync(room);
+
+        var rooms = await _store.GetRoomsAsync();
+        PostEvent("roomsUpdated", rooms);
+        await SelectRoomAsync(room.RoomId);
+    }
+
+    private async Task SwitchSessionAsync(RoomInfo room)
+    {
+        if (_inVoice)
+            await LeaveVoiceAsync();
+
+        if (_activeSession is not null)
+        {
+            await _activeSession.DisposeAsync();
+            _activeSession = null;
+        }
+
+        if (room.RoomId == "saved-notes")
+            return;
+
+        var session = new GraphSession(_identity, room, _downloadsDir);
+        session.MessageReceived += msg => _ = HandleIncomingMessageAsync(msg);
+        session.PeersChanged += peers => PostEvent("peersUpdated", new { roomId = room.RoomId, peers });
+        session.VoiceFrameReceived += (peerId, opus) => _voice.FeedRemoteAudio(peerId, opus);
+        session.TelemetryUpdated += t => PostEvent("telemetry", t);
+        session.StatusMessage += s => PostEvent("toast", new { type = "info", message = s });
+
+        _activeSession = session;
+        await session.StartAsync();
+
+        // Update actual bound port if host fell back to ephemeral port
+        if (room.IsHost && session.ActualListenPort > 0 && room.HostPort != session.ActualListenPort)
+        {
+            room.HostPort = session.ActualListenPort;
+            await _store.UpsertRoomAsync(room);
+        }
+    }
+
+    private async Task HandleIncomingMessageAsync(ChatMessage msg)
+    {
+        await _store.SaveMessageAsync(msg);
+        var rooms = await _store.GetRoomsAsync();
+        var room = rooms.FirstOrDefault(r => r.RoomId == msg.RoomId);
+        if (room is not null)
+        {
+            room.LastActivityUtc = msg.TimestampUtc;
+            room.LastMessagePreview = msg.Kind == ChatMessageKind.VoiceNote ? "Voice Note" :
+                                      msg.Kind == ChatMessageKind.File ? $"File: {msg.AttachmentName}" :
+                                      msg.Text;
+            if (_activeRoomId != msg.RoomId)
+                room.UnreadCount++;
+            await _store.UpsertRoomAsync(room);
+        }
+
+        PostEvent("messageReceived", ToUiMessage(msg));
+        PostEvent("roomsUpdated", await _store.GetRoomsAsync());
+    }
+
+    private async Task SendMessageAsync(string roomId, string text, string? replyToId, string? replyToPreview)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return;
+
+        var msg = new ChatMessage
+        {
+            RoomId = roomId,
+            SenderId = _identity.PeerId,
+            SenderName = _identity.DisplayName,
+            Kind = ChatMessageKind.Text,
+            Text = text.Trim(),
+            ReplyToId = replyToId,
+            ReplyToPreview = replyToPreview,
+            TimestampUtc = DateTimeOffset.UtcNow,
+            IsOutgoing = true
+        };
+
+        await _store.SaveMessageAsync(msg);
+        if (_activeSession is not null && _activeSession.Room.RoomId == roomId)
+            await _activeSession.SendChatMessageAsync(msg);
+
+        await UpdateRoomPreviewAsync(roomId, msg.Text);
+        PostEvent("messageReceived", ToUiMessage(msg));
+        PostEvent("roomsUpdated", await _store.GetRoomsAsync());
+    }
+
+    private async Task PickAndSendFileAsync(string roomId)
+    {
+        string? filePath = null;
+        await _window.Dispatcher.InvokeAsync(() =>
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Select file to send via Graph E2EE"
+            };
+            if (dlg.ShowDialog(_window) == true)
+                filePath = dlg.FileName;
+        });
+
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            return;
+
+        var info = new FileInfo(filePath);
+        if (info.Length > 25 * 1024 * 1024)
+            throw new InvalidOperationException("Max P2P file size in this version is 25 MB.");
+
+        var bytes = await File.ReadAllBytesAsync(filePath);
+        var sha = GraphCrypto.ComputeSha256Hex(bytes);
+
+        var msg = new ChatMessage
+        {
+            RoomId = roomId,
+            SenderId = _identity.PeerId,
+            SenderName = _identity.DisplayName,
+            Kind = ChatMessageKind.File,
+            Text = info.Name,
+            AttachmentName = info.Name,
+            AttachmentSize = info.Length,
+            AttachmentSha256 = sha,
+            AttachmentLocalPath = filePath,
+            TimestampUtc = DateTimeOffset.UtcNow,
+            IsOutgoing = true
+        };
+
+        await _store.SaveMessageAsync(msg);
+        if (_activeSession is not null && _activeSession.Room.RoomId == roomId)
+            await _activeSession.SendFileAsync(filePath);
+
+        await UpdateRoomPreviewAsync(roomId, $"File: {info.Name}");
+        PostEvent("messageReceived", ToUiMessage(msg));
+        PostEvent("roomsUpdated", await _store.GetRoomsAsync());
+    }
+
+    private async Task StopAndSendVoiceNoteAsync(string roomId)
+    {
+        var (opusPayload, durationMs, waveform) = _voice.StopVoiceNoteRecording();
+        if (opusPayload.Length == 0 || durationMs < 250)
+            return;
+
+        var msg = new ChatMessage
+        {
+            RoomId = roomId,
+            SenderId = _identity.PeerId,
+            SenderName = _identity.DisplayName,
+            Kind = ChatMessageKind.VoiceNote,
+            Text = "Voice Note",
+            VoiceNoteDurationMs = durationMs,
+            VoiceNoteOpusPayload = opusPayload,
+            VoiceWaveform = waveform,
+            TimestampUtc = DateTimeOffset.UtcNow,
+            IsOutgoing = true
+        };
+
+        await _store.SaveMessageAsync(msg);
+        if (_activeSession is not null && _activeSession.Room.RoomId == roomId)
+            await _activeSession.SendChatMessageAsync(msg);
+
+        await UpdateRoomPreviewAsync(roomId, "Voice Note");
+        PostEvent("messageReceived", ToUiMessage(msg));
+        PostEvent("roomsUpdated", await _store.GetRoomsAsync());
+    }
+
+    private async Task PlayVoiceNoteAsync(string roomId, string messageId)
+    {
+        var messages = await _store.GetMessagesAsync(roomId);
+        var target = messages.FirstOrDefault(m => m.MessageId == messageId);
+        if (target?.VoiceNoteOpusPayload is not null)
+        {
+            _voice.PlayVoiceNote(target.VoiceNoteOpusPayload, () =>
+                PostEvent("voiceNoteEnded", new { messageId }));
+        }
+    }
+
+    private async Task JoinVoiceAsync()
+    {
+        if (_activeSession is null)
+            throw new InvalidOperationException("Select or connect to a room first.");
+
+        _inVoice = true;
+        _voice.StartVoice();
+        _voice.SetMuteState(_isMuted, _isDeafened);
+        await _activeSession.SetVoiceStateAsync(_inVoice, _isMuted, _isDeafened);
+        PostEvent("voiceStateChanged", new { inVoice = _inVoice, isMuted = _isMuted, isDeafened = _isDeafened });
+    }
+
+    private async Task LeaveVoiceAsync()
+    {
+        _inVoice = false;
+        _voice.StopVoice();
+        if (_activeSession is not null)
+            await _activeSession.SetVoiceStateAsync(false, _isMuted, _isDeafened);
+        PostEvent("voiceStateChanged", new { inVoice = false, isMuted = _isMuted, isDeafened = _isDeafened });
+    }
+
+    private async Task SetMuteAsync(bool muted, bool deafened)
+    {
+        _isMuted = muted;
+        _isDeafened = deafened;
+        if (_isDeafened)
+            _isMuted = true;
+
+        _voice.SetMuteState(_isMuted, _isDeafened);
+        if (_activeSession is not null && _inVoice)
+            await _activeSession.SetVoiceStateAsync(_inVoice, _isMuted, _isDeafened);
+
+        PostEvent("voiceStateChanged", new { inVoice = _inVoice, isMuted = _isMuted, isDeafened = _isDeafened });
+    }
+
+    private async Task UpdateSettingsAsync(JsonElement payload)
+    {
+        var updated = JsonSerializer.Deserialize<AppSettings>(payload.GetRawText(), JsonOpts);
+        if (updated is null)
+            return;
+
+        _settings = updated;
+        await _store.SaveSettingsAsync(_settings);
+        if (!string.IsNullOrWhiteSpace(_settings.DisplayName))
+        {
+            await _store.UpdateDisplayNameAsync(_settings.DisplayName);
+            _identity = _identity with { DisplayName = _settings.DisplayName.Trim() };
+        }
+
+        ApplyVoiceConfig();
+        PostEvent("settingsUpdated", _settings);
+    }
+
+    private async Task CopyRoomInviteAsync(string roomId)
+    {
+        var rooms = await _store.GetRoomsAsync();
+        var room = rooms.FirstOrDefault(r => r.RoomId == roomId);
+        if (room is null || room.RoomId == "saved-notes")
+            return;
+
+        var link = GraphCrypto.CreateInviteLink(room);
+        await _window.Dispatcher.InvokeAsync(() => Clipboard.SetText(link));
+        PostEvent("toast", new { type = "success", message = link, copied = true });
+    }
+
+    private async Task DeleteRoomAsync(string roomId)
+    {
+        if (roomId == "saved-notes")
+            return;
+
+        if (_activeSession?.Room.RoomId == roomId)
+        {
+            await LeaveVoiceAsync();
+            await _activeSession.DisposeAsync();
+            _activeSession = null;
+        }
+
+        await _store.DeleteRoomAsync(roomId);
+        var rooms = await _store.GetRoomsAsync();
+        _activeRoomId = rooms.FirstOrDefault()?.RoomId;
+        PostEvent("roomsUpdated", rooms);
+        if (_activeRoomId is not null)
+            await SelectRoomAsync(_activeRoomId);
+    }
+
+    private void ApplyVoiceConfig()
+    {
+        _voice.Configure(
+            bitrateBps: (int)_settings.BandwidthProfile,
+            vadEnabled: _settings.VadEnabled,
+            vadThreshold: _settings.VadThreshold,
+            noiseGateEnabled: _settings.NoiseGateEnabled,
+            pushToTalkEnabled: _settings.PushToTalkEnabled,
+            inputGain: _settings.InputGain,
+            micDeviceNumber: _settings.MicDeviceNumber,
+            speakerDeviceNumber: _settings.SpeakerDeviceNumber);
+    }
+
+    private async Task UpdateRoomPreviewAsync(string roomId, string preview)
+    {
+        var rooms = await _store.GetRoomsAsync();
+        var room = rooms.FirstOrDefault(r => r.RoomId == roomId);
+        if (room is not null)
+        {
+            room.LastActivityUtc = DateTimeOffset.UtcNow;
+            room.LastMessagePreview = preview;
+            await _store.UpsertRoomAsync(room);
+        }
+    }
+
+    private void OnLocalVoiceFrameReady(byte[] opusFrame, float rms, bool isSpeaking)
+    {
+        if (_activeSession is not null && _inVoice && !_isMuted)
+            _ = _activeSession.SendVoiceFrameAsync(opusFrame, isSpeaking);
+    }
+
+    private void OnLocalMicLevelUpdated(float rms, bool isTransmitting)
+    {
+        PostEvent("micLevel", new { level = Math.Clamp(rms * 6f, 0f, 1f), transmitting = isTransmitting });
+    }
+
+    private static void OpenLocalFile(string path)
+    {
+        if (File.Exists(path))
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+    }
+
+    private static object ToUiMessage(ChatMessage m) => new
+    {
+        m.MessageId,
+        m.RoomId,
+        m.SenderId,
+        m.SenderName,
+        kind = m.Kind.ToString().ToLowerInvariant(),
+        m.Text,
+        m.ReplyToId,
+        m.ReplyToPreview,
+        m.AttachmentName,
+        m.AttachmentSize,
+        m.AttachmentLocalPath,
+        m.VoiceNoteDurationMs,
+        m.VoiceWaveform,
+        timestamp = m.TimestampUtc.ToLocalTime().ToString("HH:mm"),
+        m.IsOutgoing
+    };
+
+    private void PostEvent(string eventName, object data)
+    {
+        var json = JsonSerializer.Serialize(new { eventName, data }, JsonOpts);
+        _window.Dispatcher.InvokeAsync(() =>
+        {
+            try
+            {
+                _webView.CoreWebView2?.PostWebMessageAsJson(json);
+            }
+            catch
+            {
+            }
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _discovery.Dispose();
+        _voice.Dispose();
+        if (_activeSession is not null)
+            await _activeSession.DisposeAsync();
+        _store.Dispose();
+    }
+}

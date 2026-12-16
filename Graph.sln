@@ -1,0 +1,42 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.12.35527.113
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Graph.Core", "src\Graph.Core\Graph.Core.csproj", "{A1B2C3D4-1111-4444-8888-111111111101}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Graph.Audio", "src\Graph.Audio\Graph.Audio.csproj", "{A1B2C3D4-2222-4444-8888-111111111102}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Graph.Relay", "src\Graph.Relay\Graph.Relay.csproj", "{A1B2C3D4-3333-4444-8888-111111111103}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Graph.Desktop", "src\Graph.Desktop\Graph.Desktop.csproj", "{A1B2C3D4-4444-4444-8888-111111111104}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Graph.Tests", "tests\Graph.Tests\Graph.Tests.csproj", "{A1B2C3D4-5555-4444-8888-111111111105}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{A1B2C3D4-1111-4444-8888-111111111101}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-1111-4444-8888-111111111101}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-1111-4444-8888-111111111101}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-1111-4444-8888-111111111101}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1B2C3D4-2222-4444-8888-111111111102}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-2222-4444-8888-111111111102}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-2222-4444-8888-111111111102}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-2222-4444-8888-111111111102}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1B2C3D4-3333-4444-8888-111111111103}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-3333-4444-8888-111111111103}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-3333-4444-8888-111111111103}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-3333-4444-8888-111111111103}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1B2C3D4-4444-4444-8888-111111111104}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-4444-4444-8888-111111111104}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-4444-4444-8888-111111111104}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-4444-4444-8888-111111111104}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A1B2C3D4-5555-4444-8888-111111111105}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A1B2C3D4-5555-4444-8888-111111111105}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A1B2C3D4-5555-4444-8888-111111111105}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A1B2C3D4-5555-4444-8888-111111111105}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
