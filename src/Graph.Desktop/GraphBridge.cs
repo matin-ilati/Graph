@@ -3,6 +3,8 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Graph.Audio;
 using Graph.Core.Crypto;
 using Graph.Core.Discovery;
@@ -195,6 +197,24 @@ public sealed class GraphBridge : IAsyncDisposable
                     await UpdateSettingsAsync(payload);
                     break;
 
+                case "updateProfile":
+                    await UpdateProfileAsync(payload);
+                    break;
+
+                case "pickAvatarImage":
+                    await PickAvatarImageAsync();
+                    break;
+
+                case "removeAvatar":
+                    await RemoveAvatarAsync();
+                    break;
+
+                case "copyText":
+                    var txt = payload.GetProperty("text").GetString() ?? "";
+                    await _window.Dispatcher.InvokeAsync(() => Clipboard.SetText(txt));
+                    PostEvent("toast", new { type = "success", message = "Copied!" });
+                    break;
+
                 case "copyInvite":
                     await CopyRoomInviteAsync(payload.GetProperty("roomId").GetString() ?? "");
                     break;
@@ -347,7 +367,13 @@ public sealed class GraphBridge : IAsyncDisposable
         if (room.RoomId == "saved-notes")
             return;
 
-        var session = new GraphSession(_identity, room, _downloadsDir);
+        var session = new GraphSession(
+            _identity,
+            room,
+            _downloadsDir,
+            _settings.Bio,
+            _settings.AvatarColor,
+            _settings.AvatarDataUrl);
         session.MessageReceived += msg => _ = HandleIncomingMessageAsync(msg);
         session.PeersChanged += peers => PostEvent("peersUpdated", new { roomId = room.RoomId, peers });
         session.VoiceFrameReceived += (peerId, opus) => _voice.FeedRemoteAudio(peerId, opus);
@@ -638,7 +664,116 @@ public sealed class GraphBridge : IAsyncDisposable
             _identity = _identity with { DisplayName = _settings.DisplayName.Trim() };
         }
 
+        if (_activeSession is not null)
+        {
+            await _activeSession.UpdateLocalProfileAsync(
+                _identity.DisplayName,
+                _settings.Bio,
+                _settings.AvatarColor,
+                _settings.AvatarDataUrl);
+        }
+
         ApplyVoiceConfig();
+        PostEvent("settingsUpdated", _settings);
+    }
+
+    private async Task UpdateProfileAsync(JsonElement payload)
+    {
+        var name = payload.TryGetProperty("displayName", out var dn) ? dn.GetString()?.Trim() : null;
+        var bio = payload.TryGetProperty("bio", out var b) ? b.GetString()?.Trim() ?? "" : _settings.Bio;
+        var color = payload.TryGetProperty("avatarColor", out var c) ? c.GetString() ?? _settings.AvatarColor : _settings.AvatarColor;
+
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            _settings.DisplayName = name;
+            await _store.UpdateDisplayNameAsync(name);
+            _identity = _identity with { DisplayName = name };
+        }
+
+        _settings.Bio = bio;
+        _settings.AvatarColor = color;
+        await _store.SaveSettingsAsync(_settings);
+
+        if (_activeSession is not null)
+        {
+            await _activeSession.UpdateLocalProfileAsync(
+                _identity.DisplayName,
+                _settings.Bio,
+                _settings.AvatarColor,
+                _settings.AvatarDataUrl);
+        }
+
+        PostEvent("settingsUpdated", _settings);
+        PostEvent("toast", new { type = "success", message = "Profile updated!" });
+    }
+
+    private async Task PickAvatarImageAsync()
+    {
+        string? filePath = null;
+        await _window.Dispatcher.InvokeAsync(() =>
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Choose Profile Avatar",
+                Filter = "Images|*.png;*.jpg;*.jpeg;*.webp;*.bmp"
+            };
+            if (dlg.ShowDialog(_window) == true)
+                filePath = dlg.FileName;
+        });
+
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            return;
+
+        string? dataUrl = null;
+        await _window.Dispatcher.InvokeAsync(() =>
+        {
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(filePath);
+            bmp.EndInit();
+
+            const double maxDim = 128.0;
+            var scale = Math.Min(1.0, maxDim / Math.Max(bmp.PixelWidth, bmp.PixelHeight));
+            BitmapSource src = scale < 1.0
+                ? new TransformedBitmap(bmp, new ScaleTransform(scale, scale))
+                : bmp;
+
+            var encoder = new JpegBitmapEncoder { QualityLevel = 82 };
+            encoder.Frames.Add(BitmapFrame.Create(src));
+            using var ms = new MemoryStream();
+            encoder.Save(ms);
+            dataUrl = $"data:image/jpeg;base64,{Convert.ToBase64String(ms.ToArray())}";
+        });
+
+        if (!string.IsNullOrEmpty(dataUrl))
+        {
+            _settings.AvatarDataUrl = dataUrl;
+            await _store.SaveSettingsAsync(_settings);
+            if (_activeSession is not null)
+            {
+                await _activeSession.UpdateLocalProfileAsync(
+                    _identity.DisplayName,
+                    _settings.Bio,
+                    _settings.AvatarColor,
+                    _settings.AvatarDataUrl);
+            }
+            PostEvent("settingsUpdated", _settings);
+        }
+    }
+
+    private async Task RemoveAvatarAsync()
+    {
+        _settings.AvatarDataUrl = null;
+        await _store.SaveSettingsAsync(_settings);
+        if (_activeSession is not null)
+        {
+            await _activeSession.UpdateLocalProfileAsync(
+                _identity.DisplayName,
+                _settings.Bio,
+                _settings.AvatarColor,
+                null);
+        }
         PostEvent("settingsUpdated", _settings);
     }
 

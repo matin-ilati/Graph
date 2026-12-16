@@ -51,6 +51,9 @@ public sealed class PeerState
 {
     public string PeerId { get; set; } = "";
     public string DisplayName { get; set; } = "";
+    public string Bio { get; set; } = "";
+    public string AvatarColor { get; set; } = "#3b82f6";
+    public string? AvatarDataUrl { get; set; }
     public bool IsOnline { get; set; } = true;
     public bool InVoice { get; set; }
     public bool IsMuted { get; set; }
@@ -111,6 +114,9 @@ public sealed class NetworkTelemetry
 public sealed class AppSettings
 {
     public string DisplayName { get; set; } = Environment.UserName;
+    public string Bio { get; set; } = "Available on Graph";
+    public string AvatarColor { get; set; } = "#3b82f6";
+    public string? AvatarDataUrl { get; set; }
     public string Language { get; set; } = "en";
     public string Theme { get; set; } = "dark";
     public BandwidthProfile BandwidthProfile { get; set; } = BandwidthProfile.Balanced20;

@@ -3,6 +3,9 @@
     identity: { peerId: "", displayName: "User" },
     settings: {
       displayName: "User",
+      bio: "Available on Graph",
+      avatarColor: "#3b82f6",
+      avatarDataUrl: null,
       language: "en",
       theme: "dark",
       bandwidthProfile: "Balanced20",
@@ -69,11 +72,34 @@
         : "Open Mic";
   }
 
+  function applyAvatarStyle(node, name, color, dataUrl) {
+    if (!node) return;
+    if (dataUrl) {
+      node.style.backgroundImage = `url(${dataUrl})`;
+      node.style.backgroundColor = "transparent";
+      node.textContent = "";
+    } else {
+      node.style.backgroundImage = "none";
+      node.style.backgroundColor = color || "#3b82f6";
+      node.textContent = (name || "U").trim().charAt(0).toUpperCase();
+    }
+  }
+
   function renderIdentity() {
-    const name = state.identity.displayName || "User";
+    const name = state.identity.displayName || state.settings.displayName || "User";
+    const bio = state.settings.bio || "Available on Graph";
+    const color = state.settings.avatarColor || "#3b82f6";
+    const dataUrl = state.settings.avatarDataUrl || null;
+
     el("drawerName").textContent = name;
+    el("drawerBio").textContent = bio;
     el("drawerPeerId").textContent = state.identity.peerId;
-    el("drawerAvatar").textContent = name.charAt(0).toUpperCase();
+    el("topProfileName").textContent = name;
+
+    applyAvatarStyle(el("drawerAvatar"), name, color, dataUrl);
+    applyAvatarStyle(el("topAvatar"), name, color, dataUrl);
+    applyAvatarStyle(el("profAvatarPreview"), name, color, dataUrl);
+
     el("localIpChip").textContent = state.wanIp
       ? `LAN: ${state.localIp} • WAN: ${state.wanIp}`
       : `LAN: ${state.localIp}`;
@@ -284,8 +310,8 @@
               ? "🔊 Speaking"
               : "🎙 Ready";
       card.innerHTML = `
-        <div class="voice-avatar">${escapeHtml((p.displayName || "U").charAt(0).toUpperCase())}</div>
-        <div class="voice-peer-name">${escapeHtml(p.displayName)}</div>
+        <div class="voice-avatar" style="${p.avatarDataUrl ? `background-image:url(${p.avatarDataUrl});background-size:cover;background-position:center;` : `background:${escapeHtml(p.avatarColor || "#3b82f6")};`}">${p.avatarDataUrl ? "" : escapeHtml((p.displayName || "U").charAt(0).toUpperCase())}</div>
+        <div class="voice-peer-name" title="${escapeHtml(p.bio || "")}">${escapeHtml(p.displayName)}</div>
         <div class="voice-peer-status">${statusIcons}</div>
         ${
           p.peerId !== state.identity.peerId
@@ -310,6 +336,22 @@
     document.querySelectorAll(".bw-pill").forEach((b) => {
       b.classList.toggle("active", b.getAttribute("data-bw") === state.settings.bandwidthProfile);
     });
+  }
+
+  let selectedAvatarColor = "#3b82f6";
+
+  function openProfileModal() {
+    const name = state.identity.displayName || state.settings.displayName || "User";
+    selectedAvatarColor = state.settings.avatarColor || "#3b82f6";
+    el("profDisplayName").value = name;
+    el("profBio").value = state.settings.bio || "";
+    el("profPeerIdCode").textContent = state.identity.peerId || "";
+    applyAvatarStyle(el("profAvatarPreview"), name, selectedAvatarColor, state.settings.avatarDataUrl);
+
+    document.querySelectorAll(".swatch").forEach((s) => {
+      s.classList.toggle("selected", s.getAttribute("data-color") === selectedAvatarColor);
+    });
+    openModal("modalProfile");
   }
 
   function populateSettingsModal() {
@@ -386,9 +428,32 @@
 
   el("btnQuickHost").onclick = () => openModal("modalHost");
   el("btnQuickJoin").onclick = () => openModal("modalJoin");
+  el("btnTopProfile").onclick = openProfileModal;
+  el("drawerHeaderBtn").onclick = () => { closeAllModalsAndDrawer(); openProfileModal(); };
+  el("drawerProfile").onclick = () => { closeAllModalsAndDrawer(); openProfileModal(); };
   el("drawerHostRoom").onclick = () => { closeAllModalsAndDrawer(); openModal("modalHost"); };
   el("drawerJoinRoom").onclick = () => { closeAllModalsAndDrawer(); openModal("modalJoin"); };
   el("drawerSettings").onclick = () => { closeAllModalsAndDrawer(); populateSettingsModal(); openModal("modalSettings"); };
+
+  document.querySelectorAll(".swatch").forEach((s) => {
+    s.onclick = () => {
+      selectedAvatarColor = s.getAttribute("data-color");
+      document.querySelectorAll(".swatch").forEach((x) => x.classList.remove("selected"));
+      s.classList.add("selected");
+      applyAvatarStyle(el("profAvatarPreview"), el("profDisplayName").value, selectedAvatarColor, state.settings.avatarDataUrl);
+    };
+  });
+  el("btnPickAvatar").onclick = () => post("pickAvatarImage");
+  el("btnRemoveAvatar").onclick = () => post("removeAvatar");
+  el("btnCopyPeerId").onclick = () => post("copyText", { text: state.identity.peerId });
+  el("btnSaveProfile").onclick = () => {
+    post("updateProfile", {
+      displayName: el("profDisplayName").value.trim() || state.identity.displayName,
+      bio: el("profBio").value.trim(),
+      avatarColor: selectedAvatarColor
+    });
+    closeAllModalsAndDrawer();
+  };
 
   el("drawerToggleTheme").onclick = () => {
     state.settings.theme = state.settings.theme === "dark" ? "light" : "dark";

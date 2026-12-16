@@ -18,6 +18,7 @@ public enum ControlPacketType : byte
     Ping = 7,
     Pong = 8,
     ScreenFrame = 9,
+    ProfileUpdate = 10,
     RelayRegister = 20,
     RelayForward = 21
 }
@@ -32,7 +33,16 @@ public sealed record HelloPayload(
     string PeerId,
     string DisplayName,
     string PublicKeyBase64,
-    int UdpListenPort);
+    int UdpListenPort,
+    string Bio = "",
+    string AvatarColor = "#3b82f6",
+    string? AvatarDataUrl = null);
+
+public sealed record ProfileUpdatePayload(
+    string DisplayName,
+    string Bio,
+    string AvatarColor,
+    string? AvatarDataUrl);
 
 public sealed record RoomStatePayload(
     string RoomId,

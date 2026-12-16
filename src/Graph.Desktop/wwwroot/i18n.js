@@ -48,7 +48,16 @@ window.GRAPH_I18N = {
     inVoiceCount: "in voice",
     shareScreen: "Share Screen",
     expand: "Expand",
-    collapse: "Compact"
+    collapse: "Compact",
+    editProfile: "Edit Profile",
+    myProfile: "My Profile (Avatar & Bio)",
+    uploadPhoto: "Upload Photo",
+    removePhoto: "Remove",
+    avatarColor: "Avatar Color",
+    bioStatus: "Status / Bio",
+    peerIdLabel: "Your Peer ID (Local Identity)",
+    copy: "Copy",
+    saveProfile: "Save Profile"
   },
   fa: {
     appName: "گراف",
@@ -99,6 +108,15 @@ window.GRAPH_I18N = {
     inVoiceCount: "در ویس",
     shareScreen: "اشتراک‌گذاری صفحه",
     expand: "بزرگ‌نمایی",
-    collapse: "کوچک"
+    collapse: "کوچک",
+    editProfile: "ویرایش پروفایل",
+    myProfile: "پروفایل من (عکس و بیو)",
+    uploadPhoto: "انتخاب عکس",
+    removePhoto: "حذف عکس",
+    avatarColor: "رنگ آواتار",
+    bioStatus: "وضعیت / بیو",
+    peerIdLabel: "شناسه محلی شما (Peer ID)",
+    copy: "کپی",
+    saveProfile: "ذخیره پروفایل"
   }
 };

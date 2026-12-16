@@ -166,4 +166,57 @@ public class NetworkAndRelayTests
 
         try { Directory.Delete(dlDir, true); } catch { }
     }
+
+    [Fact]
+    public async Task DirectHostAndClient_SyncLiveProfileUpdates()
+    {
+        var key = Convert.ToBase64String(GraphCrypto.GenerateRoomKey());
+        var hostId = GraphCrypto.GenerateIdentity("HostA");
+        var guestId = GraphCrypto.GenerateIdentity("OldName");
+        var dlDir = Path.Combine(Path.GetTempPath(), $"graph_prof_{Guid.NewGuid():N}");
+
+        var hostRoom = new RoomInfo
+        {
+            RoomId = "prof-test",
+            Name = "Profile Room",
+            HostAddress = "127.0.0.1",
+            HostPort = 0,
+            RoomKeyBase64 = key,
+            Mode = RoomConnectionMode.LanDirect,
+            IsHost = true
+        };
+
+        await using var host = new GraphSession(hostId, hostRoom, dlDir);
+        await host.StartAsync();
+
+        var guestRoom = new RoomInfo
+        {
+            RoomId = "prof-test",
+            Name = "Profile Room",
+            HostAddress = "127.0.0.1",
+            HostPort = host.ActualListenPort,
+            RoomKeyBase64 = key,
+            Mode = RoomConnectionMode.DirectP2P,
+            IsHost = false
+        };
+
+        await using var guest = new GraphSession(guestId, guestRoom, dlDir);
+        var updatedTcs = new TaskCompletionSource<PeerState>();
+        host.PeersChanged += peers =>
+        {
+            var g = peers.FirstOrDefault(p => p.PeerId == guestId.PeerId && p.DisplayName == "NewMatin");
+            if (g is not null) updatedTcs.TrySetResult(g);
+        };
+
+        await guest.StartAsync();
+        await Task.Delay(100);
+
+        await guest.UpdateLocalProfileAsync("NewMatin", "Gaming", "#10b981", null);
+        var updated = await updatedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("NewMatin", updated.DisplayName);
+        Assert.Equal("Gaming", updated.Bio);
+        Assert.Equal("#10b981", updated.AvatarColor);
+
+        try { Directory.Delete(dlDir, true); } catch { }
+    }
 }

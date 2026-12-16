@@ -43,14 +43,28 @@ public sealed class GraphSession : IAsyncDisposable
     private int _latestPingMs;
     private uint _voiceSequence;
 
+    private string _localDisplayName;
+    private string _localBio;
+    private string _localAvatarColor;
+    private string? _localAvatarDataUrl;
     private bool _inVoice;
     private bool _isMuted;
     private bool _isDeafened;
     private bool _isScreenSharing;
 
-    public GraphSession(PeerIdentity localIdentity, RoomInfo room, string downloadsDirectory)
+    public GraphSession(
+        PeerIdentity localIdentity,
+        RoomInfo room,
+        string downloadsDirectory,
+        string localBio = "",
+        string localAvatarColor = "#3b82f6",
+        string? localAvatarDataUrl = null)
     {
         _localIdentity = localIdentity;
+        _localDisplayName = localIdentity.DisplayName;
+        _localBio = localBio;
+        _localAvatarColor = localAvatarColor;
+        _localAvatarDataUrl = localAvatarDataUrl;
         _room = room;
         DownloadsDirectory = downloadsDirectory;
         Directory.CreateDirectory(downloadsDirectory);
@@ -64,7 +78,10 @@ public sealed class GraphSession : IAsyncDisposable
         _peers[localIdentity.PeerId] = new PeerState
         {
             PeerId = localIdentity.PeerId,
-            DisplayName = localIdentity.DisplayName,
+            DisplayName = _localDisplayName,
+            Bio = _localBio,
+            AvatarColor = _localAvatarColor,
+            AvatarDataUrl = _localAvatarDataUrl,
             IsOnline = true
         };
     }
@@ -92,7 +109,7 @@ public sealed class GraphSession : IAsyncDisposable
         return new LanBeaconPacket(
             RoomId: _room.RoomId,
             RoomName: _room.Name,
-            HostName: _localIdentity.DisplayName,
+            HostName: _localDisplayName,
             TcpPort: ActualListenPort,
             MemberCount: _peers.Count,
             VoiceCount: _peers.Values.Count(p => p.InVoice));
@@ -183,7 +200,7 @@ public sealed class GraphSession : IAsyncDisposable
         await PacketCodec.WritePlainFrameAsync(stream, RelayTypeRegister, tokenBytes, ct);
 
         await SendControlViaRelayAsync(stream, ControlPacketType.Hello, PacketCodec.SerializeJson(
-            new HelloPayload(_localIdentity.PeerId, _localIdentity.DisplayName, _localIdentity.PublicKeyBase64, ActualUdpPort)), ct);
+            new HelloPayload(_localIdentity.PeerId, _localDisplayName, _localIdentity.PublicKeyBase64, ActualUdpPort, _localBio, _localAvatarColor, _localAvatarDataUrl)), ct);
 
         IsConnected = true;
         StatusMessage?.Invoke($"Connected via encrypted Relay {relayHost}:{relayPort}");
@@ -246,11 +263,28 @@ public sealed class GraphSession : IAsyncDisposable
                         {
                             PeerId = peerId,
                             DisplayName = hello.DisplayName,
+                            Bio = hello.Bio,
+                            AvatarColor = string.IsNullOrWhiteSpace(hello.AvatarColor) ? "#3b82f6" : hello.AvatarColor,
+                            AvatarDataUrl = hello.AvatarDataUrl,
                             IsOnline = true
                         };
 
                         await BroadcastRoomStateAsync(ct);
                         PeersChanged?.Invoke(GetPeersSnapshot());
+                        break;
+                    }
+                    case ControlPacketType.ProfileUpdate:
+                    {
+                        var prof = PacketCodec.DeserializeJson<ProfileUpdatePayload>(env.Payload);
+                        if (prof is not null && peerId is not null && _peers.TryGetValue(peerId, out var ps))
+                        {
+                            ps.DisplayName = prof.DisplayName;
+                            ps.Bio = prof.Bio;
+                            ps.AvatarColor = prof.AvatarColor;
+                            ps.AvatarDataUrl = prof.AvatarDataUrl;
+                            await BroadcastRoomStateAsync(ct);
+                            PeersChanged?.Invoke(GetPeersSnapshot());
+                        }
                         break;
                     }
                     case ControlPacketType.Ping:
@@ -381,6 +415,9 @@ public sealed class GraphSession : IAsyncDisposable
                             {
                                 PeerId = hello.PeerId,
                                 DisplayName = hello.DisplayName,
+                                Bio = hello.Bio,
+                                AvatarColor = string.IsNullOrWhiteSpace(hello.AvatarColor) ? "#3b82f6" : hello.AvatarColor,
+                                AvatarDataUrl = hello.AvatarDataUrl,
                                 IsOnline = true,
                                 InVoice = _peers.TryGetValue(hello.PeerId, out var prev) && prev.InVoice
                             };
@@ -466,6 +503,19 @@ public sealed class GraphSession : IAsyncDisposable
                         }
                         break;
                     }
+                    case ControlPacketType.ProfileUpdate when isRelay:
+                    {
+                        var prof = PacketCodec.DeserializeJson<ProfileUpdatePayload>(env.Payload);
+                        if (prof is not null && _peers.TryGetValue(env.SenderId, out var ps))
+                        {
+                            ps.DisplayName = prof.DisplayName;
+                            ps.Bio = prof.Bio;
+                            ps.AvatarColor = prof.AvatarColor;
+                            ps.AvatarDataUrl = prof.AvatarDataUrl;
+                            PeersChanged?.Invoke(GetPeersSnapshot());
+                        }
+                        break;
+                    }
                 }
             }
         }
@@ -538,12 +588,40 @@ public sealed class GraphSession : IAsyncDisposable
     {
         message.RoomId = _room.RoomId;
         message.SenderId = _localIdentity.PeerId;
-        message.SenderName = _localIdentity.DisplayName;
+        message.SenderName = _localDisplayName;
         message.TimestampUtc = DateTimeOffset.UtcNow;
         message.IsOutgoing = true;
 
         var payload = PacketCodec.SerializeJson(message);
         await SendControlAsync(ControlPacketType.ChatMessage, payload, ct);
+    }
+
+    public async Task UpdateLocalProfileAsync(string displayName, string bio, string avatarColor, string? avatarDataUrl, CancellationToken ct = default)
+    {
+        _localDisplayName = string.IsNullOrWhiteSpace(displayName) ? _localDisplayName : displayName.Trim();
+        _localBio = bio ?? "";
+        _localAvatarColor = string.IsNullOrWhiteSpace(avatarColor) ? "#3b82f6" : avatarColor;
+        _localAvatarDataUrl = avatarDataUrl;
+
+        if (_peers.TryGetValue(_localIdentity.PeerId, out var self))
+        {
+            self.DisplayName = _localDisplayName;
+            self.Bio = _localBio;
+            self.AvatarColor = _localAvatarColor;
+            self.AvatarDataUrl = _localAvatarDataUrl;
+        }
+
+        if (_room.IsHost && _room.Mode != RoomConnectionMode.Relay)
+        {
+            await BroadcastRoomStateAsync(ct);
+        }
+        else
+        {
+            var payload = PacketCodec.SerializeJson(new ProfileUpdatePayload(_localDisplayName, _localBio, _localAvatarColor, _localAvatarDataUrl));
+            await SendControlAsync(ControlPacketType.ProfileUpdate, payload, ct);
+        }
+
+        PeersChanged?.Invoke(GetPeersSnapshot());
     }
 
     public async Task SendFileAsync(string filePath, CancellationToken ct = default)
@@ -670,7 +748,7 @@ public sealed class GraphSession : IAsyncDisposable
 
     private async Task SendHelloAsync(NetworkStream stream, CancellationToken ct)
     {
-        var hello = new HelloPayload(_localIdentity.PeerId, _localIdentity.DisplayName, _localIdentity.PublicKeyBase64, ActualUdpPort);
+        var hello = new HelloPayload(_localIdentity.PeerId, _localDisplayName, _localIdentity.PublicKeyBase64, ActualUdpPort, _localBio, _localAvatarColor, _localAvatarDataUrl);
         var env = new ControlEnvelope(ControlPacketType.Hello, _localIdentity.PeerId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             PacketCodec.SerializeJson(hello));
         await PacketCodec.WriteEncryptedControlAsync(stream, _chatKey, env, ct);

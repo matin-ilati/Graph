@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Graph</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231d4ed8'/%3E%3Cpath d='M32 18 18 45M32 18l14 27M18 45h28' stroke='%237dd3fc' stroke-width='4.5' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='18' r='6.5' fill='%2310b981'/%3E%3Ccircle cx='18' cy='45' r='6.5' fill='%23f0f9ff'/%3E%3Ccircle cx='46' cy='45' r='6.5' fill='%23f0f9ff'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -11,12 +12,14 @@
     <!-- Top Status Strip -->
     <header class="topbar">
       <div class="topbar-brand">
-        <svg class="brand-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="5" r="2.5"></circle>
-          <circle cx="5.5" cy="17.5" r="2.5"></circle>
-          <circle cx="18.5" cy="17.5" r="2.5"></circle>
-          <path d="M10.7 7.2 6.8 15.2M13.3 7.2l3.9 8M8 17.5h8"></path>
-        </svg>
+        <div class="brand-badge">
+          <svg class="brand-logo" viewBox="0 0 24 24" fill="none">
+            <path d="M12 5.5 6 17M12 5.5l6 11.5M6 17h12" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="12" cy="5.5" r="2.6" fill="#10b981"/>
+            <circle cx="6" cy="17" r="2.6" fill="#f0f9ff"/>
+            <circle cx="18" cy="17" r="2.6" fill="#f0f9ff"/>
+          </svg>
+        </div>
         <span class="brand-name" data-i18n="appName">Graph</span>
         <span id="networkBadge" class="status-pill status-pill--green">
           <span class="dot"></span>
@@ -27,6 +30,10 @@
         <span id="localIpChip" class="meta-chip" title="Local / Router IP">LAN: --</span>
         <button id="btnQuickHost" class="btn-ghost-sm" data-i18n="newRoom">+ Host Room</button>
         <button id="btnQuickJoin" class="btn-ghost-sm" data-i18n="joinRoom">Join Code</button>
+        <button id="btnTopProfile" class="profile-chip" title="Edit Profile" data-i18n-title="editProfile">
+          <span id="topAvatar" class="avatar-xs">U</span>
+          <span id="topProfileName" class="profile-chip-name">User</span>
+        </button>
       </div>
     </header>
 
@@ -212,14 +219,17 @@
   <!-- Telegram-Style Slide-Out Drawer -->
   <div id="drawerBackdrop" class="backdrop"></div>
   <nav id="sideDrawer" class="drawer">
-    <div class="drawer-header">
+    <div id="drawerHeaderBtn" class="drawer-header drawer-header--clickable" title="Edit Profile">
       <div id="drawerAvatar" class="avatar-lg">G</div>
-      <div>
+      <div style="flex:1;min-width:0">
         <div id="drawerName" class="drawer-name">User</div>
+        <div id="drawerBio" class="drawer-bio">Available on Graph</div>
         <div id="drawerPeerId" class="drawer-id">GR-0000-0000</div>
       </div>
+      <span class="drawer-edit-icon">✎</span>
     </div>
     <div class="drawer-items">
+      <button id="drawerProfile" class="drawer-item" data-i18n="myProfile">My Profile (Avatar & Bio)</button>
       <button id="drawerHostRoom" class="drawer-item" data-i18n="hostNewRoom">Host New Room</button>
       <button id="drawerJoinRoom" class="drawer-item" data-i18n="joinWithInvite">Join with Invite Code</button>
       <button id="drawerSettings" class="drawer-item" data-i18n="settings">Audio, Network & Profile Settings</button>
@@ -231,6 +241,54 @@
       <div id="drawerFooterIp">LAN: --</div>
     </div>
   </nav>
+
+  <!-- Modal: Edit Profile -->
+  <div id="modalProfile" class="modal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 data-i18n="editProfile">Edit Profile</h3>
+        <button class="icon-btn-sm modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="profile-preview-row">
+          <div id="profAvatarPreview" class="avatar-xl">U</div>
+          <div class="profile-photo-actions">
+            <button id="btnPickAvatar" class="btn-ghost-sm" data-i18n="uploadPhoto">Upload Photo</button>
+            <button id="btnRemoveAvatar" class="btn-ghost-sm" data-i18n="removePhoto">Remove</button>
+          </div>
+        </div>
+        <div class="field">
+          <span data-i18n="avatarColor">Avatar Color</span>
+          <div id="avatarColorSwatches" class="color-swatches">
+            <button type="button" class="swatch" data-color="#3b82f6" style="background:#3b82f6"></button>
+            <button type="button" class="swatch" data-color="#10b981" style="background:#10b981"></button>
+            <button type="button" class="swatch" data-color="#8b5cf6" style="background:#8b5cf6"></button>
+            <button type="button" class="swatch" data-color="#ec4899" style="background:#ec4899"></button>
+            <button type="button" class="swatch" data-color="#f59e0b" style="background:#f59e0b"></button>
+            <button type="button" class="swatch" data-color="#06b6d4" style="background:#06b6d4"></button>
+          </div>
+        </div>
+        <label class="field">
+          <span data-i18n="displayName">Your Display Name</span>
+          <input id="profDisplayName" type="text" maxlength="32" />
+        </label>
+        <label class="field">
+          <span data-i18n="bioStatus">Status / Bio</span>
+          <input id="profBio" type="text" maxlength="64" placeholder="Available on Graph" />
+        </label>
+        <div class="field">
+          <span data-i18n="peerIdLabel">Your Peer ID (Local Identity)</span>
+          <div class="peer-id-row">
+            <code id="profPeerIdCode">GR-0000-0000</code>
+            <button id="btnCopyPeerId" type="button" class="btn-ghost-sm" data-i18n="copy">Copy</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="btnSaveProfile" class="btn-primary" data-i18n="saveProfile">Save Profile</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Modal: Host Room -->
   <div id="modalHost" class="modal">

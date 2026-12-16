@@ -8,7 +8,11 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>Graph</AssemblyName>
     <RootNamespace>Graph.Desktop</RootNamespace>
+    <ApplicationIcon>Assets\graph.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\graph.ico" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
   </ItemGroup>
