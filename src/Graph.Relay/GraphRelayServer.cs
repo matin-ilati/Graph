@@ -16,7 +16,7 @@ public sealed class GraphRelayServer : IAsyncDisposable
     private const byte RelayTypeForward = 2;
 
     private readonly TcpListener _listener;
-    private readonly ConcurrentDictionary<string, ConcurrentDictionary<Guid, NetworkStream>> _rooms = new();
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<Guid, RelayPeer>> _rooms = new();
     private CancellationTokenSource? _cts;
 
     public GraphRelayServer(int port = 47210)
@@ -43,6 +43,7 @@ public sealed class GraphRelayServer : IAsyncDisposable
             {
                 var client = await _listener.AcceptTcpClientAsync(ct);
                 client.NoDelay = true;
+                client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
                 _ = Task.Run(() => HandleClientAsync(client, ct));
             }
             catch (OperationCanceledException)
@@ -61,6 +62,7 @@ public sealed class GraphRelayServer : IAsyncDisposable
         var peerGuid = Guid.NewGuid();
         string? roomToken = null;
         var stream = client.GetStream();
+        var peer = new RelayPeer(stream);
 
         try
         {
@@ -76,8 +78,8 @@ public sealed class GraphRelayServer : IAsyncDisposable
                     if (string.IsNullOrWhiteSpace(roomToken) || roomToken.Length > 128)
                         break;
 
-                    var bucket = _rooms.GetOrAdd(roomToken, _ => new ConcurrentDictionary<Guid, NetworkStream>());
-                    bucket[peerGuid] = stream;
+                    var bucket = _rooms.GetOrAdd(roomToken, _ => new ConcurrentDictionary<Guid, RelayPeer>());
+                    bucket[peerGuid] = peer;
                 }
                 else if (frame.Value.Type == RelayTypeForward && roomToken is not null)
                 {
@@ -87,13 +89,7 @@ public sealed class GraphRelayServer : IAsyncDisposable
                         {
                             if (kv.Key == peerGuid)
                                 continue;
-                            try
-                            {
-                                await PacketCodec.WritePlainFrameAsync(kv.Value, RelayTypeForward, frame.Value.Payload, ct);
-                            }
-                            catch
-                            {
-                            }
+                            await kv.Value.SendForwardAsync(frame.Value.Payload, ct);
                         }
                     }
                 }
@@ -110,6 +106,7 @@ public sealed class GraphRelayServer : IAsyncDisposable
                 if (bucket.IsEmpty)
                     _rooms.TryRemove(roomToken, out _);
             }
+            peer.Dispose();
             client.Dispose();
         }
     }
@@ -120,5 +117,28 @@ public sealed class GraphRelayServer : IAsyncDisposable
         try { _listener.Stop(); } catch { }
         _cts?.Dispose();
         return ValueTask.CompletedTask;
+    }
+
+    private sealed class RelayPeer(NetworkStream stream) : IDisposable
+    {
+        private readonly SemaphoreSlim _writeLock = new(1, 1);
+
+        public async Task SendForwardAsync(byte[] payload, CancellationToken ct)
+        {
+            await _writeLock.WaitAsync(ct);
+            try
+            {
+                await PacketCodec.WritePlainFrameAsync(stream, RelayTypeForward, payload, ct);
+            }
+            catch
+            {
+            }
+            finally
+            {
+                _writeLock.Release();
+            }
+        }
+
+        public void Dispose() => _writeLock.Dispose();
     }
 }
